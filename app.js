@@ -825,6 +825,13 @@
         <p>For each band line, enter the tendered lump sum, minimum and maximum quantities, the rate above the maximum and the credit below the minimum, then the quantity logged for the year and the units above the maximum that TAU caused.</p>
         <ul><li>Units above the maximum are paid only where TAU caused them (the lesser of the two).</li>
         <li>Units below the minimum earn the Principal a credit, reduced to ${pc(st.creditShare)} when <b>All met</b> is ticked.</li></ul>` },
+      { id: 'home', title: 'Contract dashboard', body: `
+        <p>The Contract dashboard opens first and shows the contract at a glance for the contractor and year in the top bar.</p>
+        <ul><li><b>Tiles:</b> events delivered, upcoming events, the year-to-date score, programme work done, work orders completed and the value certified.</li>
+        <li><b>Needs attention:</b> past events with no readiness scorecard, annual submissions overdue, upcoming events in a renovation window, quick turnarounds and back-to-backs, submissions due in the next 45 days, overdue claims and rectification plans.</li>
+        <li><b>Year plan:</b> events, renovation windows, the garden programme, hard surface cleans (from the Monthly Weights), key dates and the monthly score. Click a renovation, garden or hard surface block to mark that month’s work done.</li>
+        <li><b>Upcoming events and event history:</b> the indicative event list in Schedule 3, Appendix 1 merged with the events logged on the Events page, with the turnaround type, the date to confirm details (10 working days before) and, for past events, the readiness score.</li>
+        <li><b>Key dates:</b> the annual submissions from the Technical Specification (renovation programme, condition reports, budget input reports, the Maintenance &amp; Operations Plan review, the Annual Spray Plan). Tick each one when received.</li></ul>` },
       { id: 'finance', title: 'Financials menu', body: `
         <p>The Financials menu tracks the contract money for the contractor and year chosen in the top bar. All amounts exclude GST.</p>
         <ul><li><b>Summary:</b> annual budget, spend to date, variance, commitments, the year-end forecast and abatement, with a list of items needing attention (claims overdue or awaiting certification, late quotes, missing claim evidence, price items running over budget).</li>
@@ -1404,6 +1411,124 @@
     save(); route(true);
   });
 
+  /* ---------- Contract dashboard: work completed, events, programme windows and key dates
+     Events: the indicative event list (Schedule 3, Appendix 1, Table A1.2) merged with the events logged on the Events page.
+     Windows: the seasonal months in the Monthly Weights (renovations, gardens, hard surfaces).
+     Key dates: the annual submissions in the Technical Specification. ---------- */
+  const MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const moOfDate = iso => { const d = new Date(iso + 'T00:00'); return MONS[d.getMonth()] + '-' + d.getFullYear(); };
+  const dayName = iso => new Date(iso + 'T00:00').toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short' });
+  const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00') - new Date(a + 'T00:00')) / 864e5);
+  function addWorkDays(iso, n) { const d = new Date(iso + 'T00:00'); let k = 0; while (k < Math.abs(n)) { d.setDate(d.getDate() + Math.sign(n)); const w = d.getDay(); if (w && w < 6) k++; } return isoD(d); }
+  function calendarRows() {
+    const sec = ((window.SCHEDS || {}).contract || { sections: [] }).sections.find(s => s.app === '1'); if (!sec) return [];
+    const tbl = sec.subs.flatMap(u => u.b).find(b => b[0] === 't' && /^No/.test(b[1][0][0])); if (!tbl) return [];
+    return tbl[1].slice(1).map(r => { const m = String(r[1]).match(/(\d{1,2}) (\w{3}) (\d{4})/); if (!m) return null;
+      const d = new Date(+m[3], MONS.indexOf(m[2]), +m[1]); return { date: isoD(d), ko: r[2], name: r[3], comp: r[4], tier: r[5], note: r[7], src: 'Calendar' }; }).filter(Boolean);
+  }
+  function eventList() {
+    const logged = (yd().events || []).map(e => ({ date: e.date, name: e.name, tier: e.tier, logged: e, src: 'Logged' }));
+    const byDate = new Map(logged.map(e => [e.date, e]));
+    calendarRows().forEach(c => { const l = byDate.get(c.date); if (l) Object.assign(l, { ko: c.ko, comp: c.comp, note: c.note, calName: c.name }); else byDate.set(c.date, c); });
+    const all = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+    all.forEach((e, i) => { const prev = all[i - 1]; e.gap = prev ? daysBetween(prev.date, e.date) : null;
+      e.turn = e.gap == null ? 'Standard' : e.gap === 0 ? 'Double header' : e.gap === 1 ? 'Back-to-back' : e.gap <= 3 ? 'Quick turnaround' : 'Standard'; });
+    return all;
+  }
+  function seasonalMonths(k) { const c = cfg(), ms = months(), w = ms.map(mo => C.weightAt ? C.weightAt(c, ms, mo, k) : 0), lo = Math.min(...w);
+    return ms.filter((mo, i) => w[i] > lo + 1e-9); }
+  function keyDates() {
+    const ms = months(), y1 = +ms[0].split('-')[1], y2 = +ms[ms.length - 1].split('-')[1];
+    const D = (y, m, d) => isoD(new Date(y, m - 1, d));
+    return [
+      { id: 'reno-prog', date: D(y1, 7, 31), title: 'Renovation programme approved', ref: 'TS 10.2', who: 'Supplier submits; Principal’s Representative approves' },
+      { id: 'irr-report', date: D(y1, 8, 31), title: 'Irrigation Condition Reports (sports turf and gardens)', ref: 'TS 3.2, 14.3', who: 'Supplier' },
+      { id: 'garden-irr', date: D(y1, 9, 14), title: 'Garden irrigation system check', ref: 'TS 14.2', who: 'Supplier' },
+      { id: 'budget-input', date: D(y1, 9, 29), title: 'Budget input reports: costed recommendations and capital works', ref: 'TS 11.4, 17.2', who: 'Supplier, for TAU’s operating budget' },
+      { id: 'compliance-annual', date: D(y1, 9, 29), title: 'Annual compliance testing report', ref: 'TS 12.2', who: 'Supplier' },
+      { id: 'mop-review', date: D(y2, 6, 1), title: 'Maintenance & Operations Plan annual review', ref: 'TS 11.2 (O1.2)', who: 'Supplier submits by 1 June' },
+      { id: 'spray-plan', date: D(y2, 6, 30), title: 'Annual Spray Plan and Sensitive Areas Register', ref: 'TS 8.2 (T1.12)', who: 'Supplier, before 1 July' },
+      { id: 'band-review', date: D(y2, 6, 30), title: 'Annual review and band reconciliation', ref: 'Schedule 3, Part E', who: 'Principal and Supplier' }];
+  }
+  function vHome() {
+    const td = today(), d = yd(), c = cfg(), ms = months(), Y = C.year(c, d, ms), evs = eventList(), prog = d.prog || (d.prog = {});
+    if (!d.progSeeded && !S.sampleCleared && window.SAMPLE && S.ui.contractor === SAMPLE.contractor) {  // sample progress for the demonstration contractor
+      const ms0 = months(); Object.assign(prog, { 'reno-prog': isoD(new Date(+ms0[0].split('-')[1], 6, 28)), 'irr-report': isoD(new Date(+ms0[0].split('-')[1], 7, 29)), 'garden-irr': isoD(new Date(+ms0[0].split('-')[1], 8, 10)) });
+      prog['gard|' + ms0[1]] = prog['reno-prog']; prog['hard|' + ms0[2]] = prog['garden-irr']; d.progSeeded = true; save(); }
+    const R = finCalc();
+    const past = evs.filter(e => e.date < td), next = evs.filter(e => e.date >= td);
+    const evScore = ev => { const v = M.kpis.map(k => C.eventScore(c, ev, k.id)).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const fails = ev => Object.values(ev.results || {}).filter(r => r && r.r === 'fail').length;
+    const delivered = past.filter(e => e.logged), notLogged = past.filter(e => !e.logged);
+    const evPass = delivered.filter(e => fails(e.logged) === 0).length;
+    const reno = seasonalMonths('KPI-V'), gard = seasonalMonths('KPI-GD'), hard = seasonalMonths('KPI-HS');
+    const inReno = next.filter(e => reno.includes(moOfDate(e.date)));
+    const tight = next.filter(e => e.turn !== 'Standard');
+    const kd = keyDates(), kdDue = kd.filter(k => !prog[k.id] && k.date < td), kdSoon = kd.filter(k => !prog[k.id] && k.date >= td && daysBetween(td, k.date) <= 45);
+    const woDone = (R.f.wos || []).filter(w => ['Completed', 'Claimed'].includes(w.status));
+    const progMonths = [['Renovations', reno, 'reno'], ['Garden programme', gard, 'gard'], ['Hard surface cleans', hard, 'hard']];
+    const doneCount = (key, list) => list.filter(mo => prog[key + '|' + mo]).length;
+    // Alerts
+    const notes = [];
+    if (notLogged.length) notes.push(['bad', `${notLogged.length} past event${notLogged.length > 1 ? 's have' : ' has'} no readiness scorecard: ${notLogged.slice(0, 4).map(e => dayName(e.date) + ' ' + (e.calName || e.name)).join('; ')}.`]);
+    if (kdDue.length) notes.push(['bad', `${kdDue.length} annual submission${kdDue.length > 1 ? 's are' : ' is'} past due and not marked received: ${kdDue.map(k => k.title).join('; ')}.`]);
+    if (inReno.length) notes.push(['warn', `${inReno.length} upcoming event${inReno.length > 1 ? 's fall' : ' falls'} in a renovation window (${[...new Set(inReno.map(e => moOfDate(e.date)))].join(', ')}): plan the renovation around ${inReno.length > 1 ? 'them' : 'it'}.`]);
+    if (tight.length) notes.push(['warn', `${tight.length} upcoming event${tight.length > 1 ? 's are' : ' is a'} quick turnaround${tight.length > 1 ? 's' : ''} or back-to-back; changeover plans are due 10 working days before (Schedule 3, Appendix 1).`]);
+    if (kdSoon.length) notes.push(['info', `Due in the next 45 days: ${kdSoon.map(k => `${k.title} (${fmtD(k.date)})`).join('; ')}.`]);
+    if (R.overdue.length) notes.push(['bad', `${R.overdue.length} claim${R.overdue.length > 1 ? 's' : ''} past the payment date (Financials).`]);
+    if (Y.months.some(m => m.rectification)) notes.push(['bad', `A rectification plan is required for ${Y.months.filter(m => m.rectification).map(m => m.month).join(', ')} (Performance Model).`]);
+    // Year timeline
+    const cols = ms.map(mo => `<div class="ct-h ${mo === moOfDate(td) ? 'now' : ''}">${esc(mo.slice(0, 3))}</div>`).join('');
+    const evIn = mo => evs.filter(e => moOfDate(e.date) === mo);
+    const kdIn = mo => kd.filter(k => moOfDate(k.date) === mo);
+    const trow = (label, cell) => `<div class="ct-l">${label}</div>${ms.map((mo, i) => `<div class="ct-c ${mo === moOfDate(td) ? 'now' : ''}">${cell(mo, i)}</div>`).join('')}`;
+    const timeline = `<div class="ct-grid"><div></div>${cols}
+      ${trow('Events', mo => evIn(mo).map(e => `<i class="ct-ev t-${esc(String(e.tier || 'B')[0])} ${e.date < td ? (e.logged ? (fails(e.logged) ? 'fail' : 'ok') : 'miss') : 'up'}" title="${esc(dayName(e.date) + ' · ' + (e.calName || e.name) + ' · Tier ' + (e.tier || ''))}"></i>`).join(''))}
+      ${progMonths.map(([l, list, key]) => trow(l, mo => list.includes(mo) ? `<button class="ct-win ${key} ${prog[key + '|' + mo] ? 'done' : ''}" data-hprog="${key}|${esc(mo)}" title="${esc(l)}, ${esc(mo)}: click to mark ${prog[key + '|' + mo] ? 'not done' : 'done'}">${prog[key + '|' + mo] ? '✓' : ''}</button>` : '')).join('')}
+      ${trow('Key dates', mo => kdIn(mo).map(k => `<i class="ct-kd ${prog[k.id] ? 'done' : k.date < td ? 'late' : ''}" title="${esc(fmtD(k.date) + ' · ' + k.title)}">◆</i>`).join(''))}
+      ${trow('Score', mo => { const m = Y.months.find(x => x.month === mo); return m && m.overall != null ? `<span class="ct-sc ${m.below ? 'bad' : ''}">${m.overall.toFixed(0)}</span>` : ''; })}
+    </div>`;
+    const evRow = (e, up) => { const L = e.logged, sc = L ? evScore(L) : null, f = L ? fails(L) : 0, days = daysBetween(td, e.date);
+      const confirm = addWorkDays(e.date, -10);
+      return `<tr><td class="txt"><b>${esc(dayName(e.date))}</b>${e.ko && !/TBC/.test(e.ko) ? ` <span class="muted small">${esc(e.ko)}</span>` : ''}${up ? `<div class="small muted">in ${days} day${days === 1 ? '' : 's'}</div>` : ''}</td>
+        <td class="txt">${esc(e.calName || e.name)}${e.comp ? `<div class="small muted">${esc(e.comp)}${e.note ? ' · ' + esc(e.note) : ''}</div>` : ''}</td><td>${esc(e.tier || '')}</td>
+        <td><span class="ct-turn ${e.turn === 'Standard' ? '' : 'tight'}">${esc(e.turn)}</span>${e.gap != null ? `<div class="small muted">${e.gap} day gap</div>` : ''}</td>
+        ${up ? `<td>${fmtD(confirm)}<div class="small muted">${confirm < td ? 'confirm now' : 'confirm details' + (e.turn !== 'Standard' ? ' and changeover plan' : '')}</div></td><td>${reno.includes(moOfDate(e.date)) ? '<span class="ct-turn tight">Renovation window</span>' : ''}</td>`
+             : `<td>${L ? (sc == null ? '–' : `<b class="${f ? 'neg' : ''}">${sc.toFixed(0)}</b>`) : '<span class="neg small">No scorecard</span>'}</td><td>${L ? (f ? `<span class="neg">${f} failure${f > 1 ? 's' : ''}</span>` : '<span class="ok-t">All passed</span>') + (L.firstAfterRenovation ? '<div class="small muted">First after renovation</div>' : '') : ''}</td><td>${L ? `<a href="#events" class="small" data-goevent="${esc(L.id)}">Scorecard</a>` : '<a href="#events" class="small">Log it</a>'}</td>`}</tr>`; };
+    return `
+    <div class="fin-head"><div><div class="label">Contract dashboard · ${esc(S.ui.contractor)} · ${esc(yearObj().name)}</div><h1>Auckland Stadiums Maintenance</h1><p class="muted">Work completed, events, programme windows and key dates for the contract year, as at ${fmtD(td)}.</p></div></div>
+    ${howTo('home', 'The contract at a glance. It brings together the Performance Model, the event calendar (Schedule 3, Appendix 1), the seasonal programme in the Monthly Weights, the annual submissions in the Technical Specification and the Financials.',
+      [['Read the alerts', 'Needs attention lists anything late or coming up: missing event scorecards, overdue submissions, events in a renovation window, tight turnarounds and claims.'], ['Use the year plan', 'Each row is a month. Dots are events (green passed, red with failures, grey upcoming, hollow red no scorecard). Click a renovation, garden or hard surface block to mark that work done.'], ['Tick off key dates', 'Mark each annual submission received; overdue ones turn red.'], ['Drill in', 'Open an event’s scorecard, or go to the Dashboard and Financials for detail.']])}
+    <div class="tiles">
+      <div class="card tile"><div class="label">Events delivered</div><div class="big">${delivered.length}</div><div class="small">${delivered.length ? `${evPass} with every standard passed (${pc(evPass / delivered.length)})` : 'None logged yet'}${notLogged.length ? ` · ${notLogged.length} not logged` : ''}</div></div>
+      <div class="card tile"><div class="label">Upcoming events</div><div class="big">${next.length}</div><div class="small">${next.length ? `Next: ${esc(dayName(next[0].date))}, ${esc(next[0].calName || next[0].name)}` : 'None in the calendar'}</div></div>
+      <div class="card tile ${Y.average != null && Y.average < c.settings.passThreshold ? 'bad' : 'good'}"><div class="label">Performance score, year to date</div><div class="big">${Y.average == null ? '–' : Y.average.toFixed(1)}</div><div class="small">${Y.reported} month${Y.reported === 1 ? '' : 's'} reported · <a href="#dashboard">Dashboard</a></div></div>
+      <div class="card tile"><div class="label">Programme work done</div><div class="big">${progMonths.reduce((a, [, l, k]) => a + doneCount(k, l.filter(mo => monthEnd(mo) < new Date(td + 'T00:00') || prog[k + '|' + mo])), 0)} of ${progMonths.reduce((a, [, l]) => a + l.filter(mo => monthEnd(mo) < new Date(td + 'T00:00')).length, 0)}</div><div class="small">Renovations, garden programme and hard surface cleans due so far</div></div>
+      <div class="card tile"><div class="label">Work orders completed</div><div class="big">${woDone.length}</div><div class="small">${money(woDone.reduce((a, w) => a + (num(w.approved) ?? num(w.quote) ?? 0), 0))} · <a href="#workorders">Work orders</a></div></div>
+      <div class="card tile"><div class="label">Certified to date</div><div class="big">${money(R.certYtd)}</div><div class="small">Forecast ${money(R.forecast)} of ${money(R.budYear)} budget · <a href="#finance">Financials</a></div></div>
+    </div>
+    ${notes.length ? `<div class="card fin-notes"><h2>Needs attention</h2><ul>${notes.map(([k, t]) => `<li class="fn-${k}">${esc(t)}</li>`).join('')}</ul></div>` : ''}
+    <div class="card"><h2>Year plan</h2><p class="small muted">Renovation windows ${esc(reno.join(', ') || 'none')}; garden programme ${esc(gard.join(', '))}; hard surface cleans ${esc(hard.join(', '))} (from the Monthly Weights). Click a block to mark the work done.</p>${timeline}
+      <div class="ct-key small muted"><span><i class="ct-ev ok"></i>Passed</span><span><i class="ct-ev fail"></i>Failures</span><span><i class="ct-ev miss"></i>No scorecard</span><span><i class="ct-ev up"></i>Upcoming</span><span><i class="ct-win reno"></i>Renovation</span><span><i class="ct-win gard"></i>Gardens</span><span><i class="ct-win hard"></i>Hard surfaces</span><span><i class="ct-kd">◆</i>Key date</span></div></div>
+    <div class="grid2">
+      <div class="card"><h2>Upcoming events</h2>${next.length ? `<div class="tablebox"><table class="t"><thead><tr><th class="txt">Date</th><th class="txt">Event</th><th>Tier</th><th>Turnaround</th><th>Confirm by</th><th></th></tr></thead><tbody>${next.slice(0, 8).map(e => evRow(e, true)).join('')}</tbody></table></div>${next.length > 8 ? `<p class="small muted">and ${next.length - 8} more in the calendar.</p>` : ''}` : '<p class="muted">No upcoming events in the calendar.</p>'}
+        <p class="small muted">From the indicative event list in Schedule 3, Appendix 1 (to be confirmed by the TAU Events team) and the Events page. Confirm by = 10 working days before (readiness protocol).</p></div>
+      <div class="card"><h2>Key dates</h2><ul class="ct-kdl">${kd.map(k => { const done = prog[k.id], late = !done && k.date < td;
+        return `<li class="${done ? 'done' : late ? 'late' : ''}"><label><input type="checkbox" data-hkd="${k.id}" ${done ? 'checked' : ''}><span><b>${esc(k.title)}</b><span class="small muted">${fmtD(k.date)} · ${esc(k.ref)} · ${esc(k.who)}${done ? ` · received ${fmtD(done)}` : late ? ' · overdue' : ''}</span></span></label></li>`; }).join('')}</ul></div>
+    </div>
+    <div class="card"><h2>Event history</h2>${past.length ? `<div class="tablebox"><table class="t"><thead><tr><th class="txt">Date</th><th class="txt">Event</th><th>Tier</th><th>Turnaround</th><th>Readiness score</th><th>Result</th><th></th></tr></thead><tbody>${past.slice().reverse().map(e => evRow(e, false)).join('')}</tbody></table></div>` : '<p class="muted">No events yet this year.</p>'}</div>`;
+  }
+  document.addEventListener('change', e => {
+    const t = e.target; if (!t.matches('[data-hkd]')) return;
+    const p = yd().prog || (yd().prog = {}); if (t.checked) p[t.dataset.hkd] = today(); else delete p[t.dataset.hkd]; save(); route(true);
+  });
+  document.addEventListener('click', e => {
+    const g = e.target.closest('[data-goevent]');
+    if (g) { e.preventDefault(); S.ui.event = g.dataset.goevent; save(); location.hash = '#events'; setTimeout(() => { const el = document.getElementById('scorecard'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80); return; }
+    const t = e.target.closest('[data-hprog]'); if (!t) return; e.preventDefault();
+    const p = yd().prog || (yd().prog = {}); if (p[t.dataset.hprog]) delete p[t.dataset.hprog]; else p[t.dataset.hprog] = today(); save(); route(true);
+  });
+
   /* ---------- drop-down menus in the top bar (Performance Model, Specifications) ---------- */
   function menuToggle(m, open) {
     if (!m) return; const btn = m.querySelector('.tab-btn'), list = m.querySelector('.tab-list');
@@ -1420,9 +1545,9 @@
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); } });
 
   /* ---------- routing & events ---------- */
-  const views = { dashboard: vDashboard, events: vEvents, deductions: vDeductions, bands: vBands, model: vModel, overview: vOverview, setup: vSetup, help: vHelp, spec: vSpec, general: vGeneral, contract: vContract, finance: vFinance, budget: vBudget, claims: vClaims, workorders: vWorkOrders, rates: vRates };
+  const views = { dashboard: vDashboard, events: vEvents, deductions: vDeductions, bands: vBands, model: vModel, overview: vOverview, setup: vSetup, help: vHelp, spec: vSpec, general: vGeneral, contract: vContract, home: vHome, finance: vFinance, budget: vBudget, claims: vClaims, workorders: vWorkOrders, rates: vRates };
   function route(keepScroll) {
-    const v = (location.hash || '#overview').slice(1), name = views[v] ? v : 'overview';
+    const v = (location.hash || '#home').slice(1), name = views[v] ? v : 'home';
     document.querySelectorAll('.tabs a').forEach(a => a.setAttribute('aria-current', a.dataset.view === name ? 'page' : 'false'));
     document.querySelectorAll('.tab-menu').forEach(m => { const it = m.querySelector(`.tab-list a[data-view="${name}"]`);
       m.classList.toggle('on', !!it); m.querySelector('.tab-cur').textContent = it && name !== 'overview' ? it.firstChild.textContent : ''; });

@@ -556,3 +556,5 @@ details.sp-tg[open] > summary::before { content: "▾"; }
 .sp-else a { font-weight: 600; }
 .sp-clause a, .sp-std a:not(.sp-go) { text-decoration-style: dotted; text-underline-offset: 2px; }
 @media (max-width: 860px) { .sp-clause.sp-auto { grid-template-columns: 1fr; } }
+
+.sp-layout.full { grid-template-columns: minmax(0, 1fr); }

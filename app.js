@@ -1067,8 +1067,8 @@
        ['Print', 'Print section prints the section on screen.']])}
     <div class="card sp-search no-print"><input type="search" id="docQ" data-doc="${id}" placeholder="Search the ${esc(doc.name)}: a clause (16.3), a standard (GD1.5) or words" value="${esc(q)}" aria-label="Search the ${esc(doc.name)}" autocomplete="off">
       ${cur ? '<button class="btn" data-act="docPrint">Print section</button>' : ''}<div id="docHits" aria-live="polite">${hitsHtml(doc, q)}</div></div>
-    <div class="sp-layout" ${qWords(q).length ? 'hidden' : ''}>
-      <nav class="sp-toc no-print" aria-label="${esc(doc.name)} sections"><a href="#${id}" data-docgo="${id}|" class="${cur ? '' : 'on'}"><span class="sp-num">≡</span><span>Contents</span></a>${doc.groups.map(tocGroup).join('')}</nav>
+    <div class="sp-layout${cur ? '' : ' full'}" ${qWords(q).length ? 'hidden' : ''}>
+      ${cur ? `<nav class="sp-toc no-print" aria-label="${esc(doc.name)} sections"><a href="#${id}" data-docgo="${id}|"><span class="sp-num">≡</span><span>Contents</span></a>${doc.groups.map(tocGroup).join('')}</nav>` : ''}
       <div class="sp-pane">${ws.length && cur ? `<div class="sp-hlnote no-print">Highlighting <mark>${esc(st.hl)}</mark> <button class="btn" data-act="docClearHl" data-doc="${id}">Clear</button> <button class="btn" data-act="docBack" data-doc="${id}">Back to results</button></div>` : ''}${pane}</div>
     </div>`;
   }

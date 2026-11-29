@@ -492,3 +492,21 @@ mark { background: #ffe79a; color: #1d1a10; border-radius: 2px; padding: 0 1px; 
   .sp-layout { display: block; } .sp-cover { background: #1c6a64 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .sp-section { box-shadow: none; border: 0; } .sp-std, .sp-facts { break-inside: avoid; } .sp-banner { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Tech spec groups */
+.sp-group { margin-bottom: 20px; }
+.sp-ghead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; border-bottom: 2px solid var(--accent); padding-bottom: 6px; margin-bottom: 10px; }
+.sp-ghead h3 { font: 650 1.2rem var(--f-display); margin: 0; color: var(--accent); }
+.sp-tsub { font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 12px 0 6px; padding-left: 8px; }
+.sp-toc .sp-tsub { margin: 6px 0 2px; }
+.sp-ccard.app { border-top-color: var(--soil); }
+.sp-ccard.app .sp-cnum { color: var(--soil); }
+details.sp-tg { border-bottom: 1px solid var(--line); padding: 2px 0 4px; }
+details.sp-tg:last-child { border-bottom: 0; }
+details.sp-tg > summary { cursor: pointer; list-style: none; padding: 7px 8px; font-weight: 700; font-size: .88rem; display: grid; grid-template-columns: 16px 1fr; border-radius: 6px; }
+details.sp-tg > summary::-webkit-details-marker { display: none; }
+details.sp-tg > summary:hover { background: var(--surface-2); }
+details.sp-tg > summary span { grid-column: 2; font-weight: 400; font-size: .74rem; color: var(--muted); }
+details.sp-tg > summary::before { content: "▸"; color: var(--accent); }
+details.sp-tg[open] > summary::before { content: "▾"; }
+@media (max-width: 860px) { .sp-toc { flex-direction: column; } details.sp-tg { display: block; } details.sp-tg > a { display: inline-grid; } }

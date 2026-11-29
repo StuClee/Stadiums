@@ -902,6 +902,23 @@
   const secLabel = s => s.n ? 'Section ' + s.n : 'Appendix ' + s.app;
   const secKpis = s => s.n ? M.kpis.filter(k => String(k.ts).split(/,\s*/).includes(s.n)) : [];
   const specFind = id => SP.sections.find(s => secId(s) === id);
+  // Spec groups: sports turf (1 to 13 and Appendices A to D), then the four precinct sections
+  const SPEC_GROUPS = [
+    { id: 'turf', name: 'Sports Turf', note: 'Sections 1 to 13 and Appendices A to D', has: s => (s.n && +s.n <= 13) || !!s.app },
+    { id: 'gardens', name: 'Gardens', note: 'Section 14', has: s => s.n === '14' },
+    { id: 'hard', name: 'Hard Surfaces', note: 'Section 15', has: s => s.n === '15' },
+    { id: 'events', name: 'Events', note: 'Section 16', has: s => s.n === '16' },
+    { id: 'capital', name: 'Capital Works', note: 'Section 17', has: s => s.n === '17' }];
+  const groupOf = s => SPEC_GROUPS.find(g => g.has(s)) || SPEC_GROUPS[0];
+  const groupKpis = g => [...new Set(SP.sections.filter(g.has).flatMap(s => secKpis(s).map(k => k.id)))];
+  const SPEC_ORDER = SPEC_GROUPS.flatMap(g => SP.sections.filter(g.has).sort((x, y) => (x.app ? 1 : 0) - (y.app ? 1 : 0)));
+  // KPI note for a group header: weight if the KPI is only fed by this group, otherwise which sections share it
+  function groupKpiNote(g) {
+    const ids = groupKpis(g); if (!ids.length) return '';
+    if (ids.length > 1) return `${ids.length} KPIs`;
+    const id = ids[0], others = String(KPI[id].ts).split(/,\s*/).filter(n => !g.has({ n }));
+    return others.length ? `feeds ${id} with Section${others.length > 1 ? 's' : ''} ${others.join(' and ')}` : `${id}, ${pc(C.avgWeight(cfg(), id))} avg weight`;
+  }
   const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const specWords = q => (q || '').toLowerCase().split(/\s+/).filter(w => w.length > 1);
   // Escape, then mark the search words
@@ -975,18 +992,22 @@
   function vSpec() {
     const cur = specFind(S.ui.specSec || '') || null, q = S.ui.specQ || '', ws = specWords(S.ui.specHl || '');
     const nStd = M.standards.length, nClause = SPIDX.length;
-    const toc = SP.sections.map(s => `<a href="#spec" data-specgo="${esc(secId(s))}" class="${cur === s ? 'on' : ''}${s.subs.length ? '' : ' empty'}"><span class="sp-num">${esc(secId(s))}</span><span>${esc(s.t)}</span></a>`).join('');
-    const idx = cur ? SP.sections.indexOf(cur) : -1, prev = SP.sections[idx - 1], next = SP.sections[idx + 1];
+    const curG = cur ? groupOf(cur) : null;
+    const tocLink = s => `<a href="#spec" data-specgo="${esc(secId(s))}" class="${cur === s ? 'on' : ''}${s.subs.length ? '' : ' empty'}"><span class="sp-num">${esc(secId(s))}</span><span>${esc(s.t)}</span></a>`;
+    const toc = SPEC_GROUPS.map(g => { const ss = SP.sections.filter(g.has), main = ss.filter(s => s.n), apps = ss.filter(s => s.app);
+      return `<details class="sp-tg" ${!cur || curG === g ? 'open' : ''}><summary>${esc(g.name)}<span>${esc(g.note)}</span></summary>${main.map(tocLink).join('')}${apps.length ? `<div class="sp-tsub">Appendices</div>${apps.map(tocLink).join('')}` : ''}</details>`; }).join('');
+    const idx = cur ? SPEC_ORDER.indexOf(cur) : -1, prev = SPEC_ORDER[idx - 1], next = SPEC_ORDER[idx + 1];
     let pane;
     if (!cur) {
-      pane = `<div class="sp-contents"><h2 class="sp-h2">Contents</h2><div class="sp-cgrid">${SP.sections.map(s => {
-        const ks = secKpis(s);
-        return `<a href="#spec" data-specgo="${esc(secId(s))}" class="sp-ccard${s.subs.length ? '' : ' empty'}"><span class="sp-cnum">${esc(secId(s))}</span><span class="sp-ctitle">${esc(s.t)}</span><span class="sp-cmeta">${s.n ? '' : 'Appendix · '}${s.subs.length ? s.subs.length + ' clauses' : 'In the Word specification'}${ks.length ? ' · ' + ks.map(k => k.id).join(', ') : ''}</span></a>`;
-      }).join('')}</div></div>`;
+      const card = s => { const ks = secKpis(s);
+        return `<a href="#spec" data-specgo="${esc(secId(s))}" class="sp-ccard${s.subs.length ? '' : ' empty'}${s.app ? ' app' : ''}"><span class="sp-cnum">${esc(secId(s))}</span><span class="sp-ctitle">${esc(s.t)}</span><span class="sp-cmeta">${s.n ? '' : 'Appendix · '}${s.subs.length ? s.subs.length + ' clauses' : 'In the Word specification'}${ks.length ? ' · ' + ks.map(k => k.id).join(', ') : ''}</span></a>`; };
+      pane = `<div class="sp-contents"><h2 class="sp-h2">Contents</h2>${SPEC_GROUPS.map(g => { const ss = SP.sections.filter(g.has), main = ss.filter(s => s.n), apps = ss.filter(s => s.app), gk = groupKpis(g);
+        return `<section class="sp-group" id="spec-g-${g.id}"><header class="sp-ghead"><h3>${esc(g.name)}</h3><span class="muted small">${esc(g.note)} · ${main.reduce((a, s) => a + s.subs.length, 0)} clauses${gk.length ? ` · ${groupKpiNote(g)}` : ''}</span></header>
+          <div class="sp-cgrid">${main.map(card).join('')}</div>${apps.length ? `<div class="sp-tsub">Appendices</div><div class="sp-cgrid">${apps.map(card).join('')}</div>` : ''}</section>`; }).join('')}</div>`;
     } else {
       const ks = secKpis(cur);
       pane = `<article class="sp-section" id="spec-top">
-        <header class="sp-banner"><div class="sp-bnum">${esc(secId(cur))}</div><div><div class="sp-kicker">${esc(secLabel(cur))} · Schedule 2 Technical Specification</div><h2>${esc(cur.t)}</h2>
+        <header class="sp-banner"><div class="sp-bnum">${esc(secId(cur))}</div><div><div class="sp-kicker">${esc(groupOf(cur).name)} · ${esc(secLabel(cur))}</div><h2>${esc(cur.t)}</h2>
           ${ks.length ? `<div class="sp-kpis">${ks.map(k => `<a href="#model" data-kpigo="${k.id}" class="sp-kchip">${k.id} ${esc(k.name)} · ${pc(C.avgWeight(cfg(), k.id))} avg weight</a>`).join('')}</div>` : ''}</div></header>
         ${cur.subs.length ? `<nav class="sp-subnav no-print">${cur.subs.map(u => `<a href="#spec" data-specgo="${esc(secId(cur))}" data-specsub="${esc(u.n)}">${esc(u.n)} ${esc(u.t)}</a>`).join('')}</nav>` :
           `<p class="muted sp-empty">${cur.n ? 'This section is not used in this contract.' : 'This appendix is drawings and schedules. Open it in the Word specification or the design-led PDF.'}</p>`}

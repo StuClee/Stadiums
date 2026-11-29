@@ -825,6 +825,14 @@
         <p>For each band line, enter the tendered lump sum, minimum and maximum quantities, the rate above the maximum and the credit below the minimum, then the quantity logged for the year and the units above the maximum that TAU caused.</p>
         <ul><li>Units above the maximum are paid only where TAU caused them (the lesser of the two).</li>
         <li>Units below the minimum earn the Principal a credit, reduced to ${pc(st.creditShare)} when <b>All met</b> is ticked.</li></ul>` },
+      { id: 'finance', title: 'Financials menu', body: `
+        <p>The Financials menu tracks the contract money for the contractor and year chosen in the top bar. All amounts exclude GST.</p>
+        <ul><li><b>Summary:</b> annual budget, spend to date, variance, commitments, the year-end forecast and abatement, with a list of items needing attention (claims overdue or awaiting certification, late quotes, missing claim evidence, price items running over budget).</li>
+        <li><b>Budget:</b> the year’s budget by price item and month. The Monthly Performance Fee defaults to the fee in Setup; event services can be filled from the event calendar at a rate per event.</li>
+        <li><b>Claims:</b> each monthly claim from received to certified to paid, line by line. The Monthly Performance Fee is certified at the Part D percentage from the Performance Model. Payment is due on the chosen day of the month after the claim is received.</li>
+        <li><b>Work orders:</b> unscheduled work, event-day works, variations and provisional sums from request to claim, with the 1 working day acknowledgement and 3 working day quote times checked (Schedule 3, cl. 46.7).</li>
+        <li><b>Rate adjustments:</b> the annual cost fluctuation adjustment (cl. 52) and the rate card CPI adjustment with its 2% cap (cl. 51).</li></ul>
+        <p>Forecast year end = spend to date (certified, or claimed where not yet certified) + the latest accrual + the budget for the months left + approved work orders not yet claimed. Export to Excel saves the summary, budget, claims and work orders.</p>` },
       { id: 'spec', title: 'Specifications menu (Schedules 1, 2 and 3)', body: `
         <p>The Specifications menu holds the three contract schedules, word for word from the Word documents and laid out like the design-led editions: the General Specification (Schedule 1), the Technical Specification (Schedule 2, ${esc((window.SPEC || {}).date || '')}) and the Contract Specific Specification (Schedule 3, including the Contract Performance Model).</p>
         <ul><li><b>Search:</b> type a clause number (16.3), a standard (M1.4) or words (no surprises). Every clause containing all the words is listed, best match first, and the other two schedules show how many matches they have. Click a result to open it with the words highlighted; Back to results returns to the list.</li>
@@ -1086,6 +1094,316 @@
   }
   const specSecOfStd = ref => { const s = SP.sections.find(s => s.subs.some(u => u.b.some(([t, v]) => t === 't' && v.some(r => r[0] === ref)))); return s ? (s.n || s.app) : ''; };
 
+  /* ---------- Financials: budget, claims, work orders and variations, rate adjustments
+     Built on Schedule 3 Price & Basis of Payment (clauses 42 to 52) and the Performance Model fee results. ---------- */
+  const FIN_LINES = [
+    { id: 'fee', name: 'Monthly Performance Fee', note: 'Annual lump sums ÷ 12, abated under Part D (cl. 43.2a, 46.1)' },
+    { id: 'events', name: 'Event services', note: 'Rate per event within the event band (cl. 43.2b)' },
+    { id: 'sor', name: 'Schedule of Rates work', note: 'Unit, staff and plant rates (cl. 43.2d)' },
+    { id: 'prod', name: 'Products and materials', note: 'Tendered product rates (cl. 43.2e)' },
+    { id: 'unsched', name: 'Unscheduled works and variations', note: 'Quoted or rate card work (cl. 46.5, 50)' },
+    { id: 'prov', name: 'Provisional sums', note: 'At the Principal’s discretion (cl. 43.2f)' },
+    { id: 'band', name: 'Band adjustments', note: 'Annual, after the Part E review (cl. 49.4)' }];
+  const CLAIM_ST = ['Not received', 'Received', 'Under review', 'Certified', 'Paid'];
+  const WO_TYPES = ['Unscheduled work', 'Event-day works', 'Variation', 'Provisional sum', 'Schedule of Rates'];
+  const WO_ST = ['Requested', 'Quoted', 'Approved', 'Declined', 'Completed', 'Claimed'];
+  const WO_LINE = { 'Unscheduled work': 'unsched', 'Event-day works': 'unsched', 'Variation': 'unsched', 'Provisional sum': 'prov', 'Schedule of Rates': 'sor' };
+  const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
+  const sum = a => a.reduce((x, y) => x + (num(y) || 0), 0);
+  const MON = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+  const monthEnd = mo => { const [m, y] = mo.split('-'); return new Date(+y, MON[m] + 1, 0); };
+  const isoD = d => d ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '';
+  const fmtD = s => s ? new Date(s + 'T00:00').toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
+  const today = () => isoD(new Date());
+  function workDays(a, b) { // working days from a to b (Mon to Fri, excluding a)
+    if (!a || !b) return null; let d = new Date(a + 'T00:00'), e = new Date(b + 'T00:00'), n = 0; if (e < d) return 0;
+    while (d < e) { d.setDate(d.getDate() + 1); const w = d.getDay(); if (w && w < 6) n++; } return n;
+  }
+  function fin() {
+    const d = yd();
+    if (!d.fin) d.fin = { budget: {}, claims: {}, wos: [], adj: { base: {}, now: {} }, payDay: 20, eventRate: '' };
+    if (!d.fin.seeded && !S.sampleCleared && window.SAMPLE && S.ui.contractor === SAMPLE.contractor && !d.fin.wos.length && !Object.keys(d.fin.claims).length) seedFin(d.fin);
+    return d.fin;
+  }
+  function seedFin(f) {
+    const ms = months(), fee = cfg().settings.monthlyFee || 0;
+    const evN = mo => (yd().events || []).filter(e => e.month === mo).length;
+    f.eventRate = 4200;
+    f.budget = { fee: ms.map(() => fee), events: ms.map(mo => Math.max(1, evN(mo)) * 4200), sor: ms.map((_, i) => [6000, 6000, 9000, 14000, 22000, 9000, 6000, 6000, 18000, 6000, 6000, 6000][i] || 6000),
+      prod: ms.map((_, i) => [3000, 3000, 6000, 9000, 15000, 4000, 3000, 3000, 12000, 3000, 3000, 3000][i] || 3000), unsched: ms.map(() => 4000), prov: ms.map(() => 2500), band: ms.map((_, i) => i === ms.length - 1 ? 15000 : 0) };
+    const st = ['Paid', 'Paid', 'Certified', 'Under review', 'Received'];
+    ms.slice(0, 5).forEach((mo, i) => {
+      const e = monthEnd(mo), rec = new Date(e); rec.setDate(rec.getDate() + 5);
+      if (rec > new Date()) return;  // no sample claim before it could have been received
+      const cert = new Date(rec); cert.setDate(cert.getDate() + 9); const paid = new Date(e.getFullYear(), e.getMonth() + 1, 20);
+      const a = { events: Math.max(1, evN(mo)) * 4200, sor: [5400, 7100, 10250, 16900, 8800][i], prod: [2600, 3900, 6400, 11800, 5200][i], unsched: [0, 6850, 3200, 12400, 0][i], prov: [0, 0, 2500, 0, 0][i] };
+      const certd = i < 3 ? { ...a, sor: a.sor - [0, 450, 0][i], unsched: a.unsched - [0, 0, 600][i] } : {};
+      f.claims[mo] = { status: st[i], received: isoD(rec), certified: i < 3 ? isoD(cert) : '', paid: i < 2 ? isoD(paid) : '', accrual: i === 4 ? 3800 : '',
+        amounts: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, { claimed: v, certified: certd[k] ?? '' }])),
+        checks: { nc: i < 4, asset: i < 4, accrual: i !== 3 }, note: ['', 'SoR R4.2 coring quantity reduced to the measured area.', 'Provisional sum for drainage investigation released.', '', ''][i] };
+    });
+    const m = ms;
+    f.wos = [
+      { id: 'wo1', ref: 'WO-001', title: 'Replace worn goalmouth turf, GMS #1 (south)', type: 'Unscheduled work', requested: isoD(new Date(monthEnd(m[0]).getTime() - 12 * 864e5)), acked: '', quoted: '', quote: 6850, approved: 6850, status: 'Claimed', claimed: m[1], note: '' },
+      { id: 'wo2', ref: 'WO-002', title: 'Event-day divot crew, double header', type: 'Event-day works', requested: isoD(new Date(monthEnd(m[2]).getTime() - 20 * 864e5)), acked: '', quoted: '', quote: 3200, approved: 3200, status: 'Claimed', claimed: m[2], note: '' },
+      { id: 'wo3', ref: 'WO-003', title: 'Drainage repair at the northern touchline', type: 'Variation', requested: isoD(new Date(monthEnd(m[3]).getTime() - 18 * 864e5)), acked: '', quoted: '', quote: 12400, approved: 12400, status: 'Claimed', claimed: m[3], note: 'Valued from the Schedule of Rates (cl. 50.1a).' },
+      { id: 'wo4', ref: 'WO-004', title: 'Concert turf protection: lay and lift flooring', type: 'Event-day works', requested: isoD(new Date(monthEnd(m[4]).getTime() - 25 * 864e5)), acked: '', quoted: '', quote: 18600, approved: 17900, status: 'Approved', claimed: '', note: 'Negotiated down from the quote.' },
+      { id: 'wo5', ref: 'WO-005', title: 'Hedge renewal, main entrance garden', type: 'Unscheduled work', requested: isoD(new Date(monthEnd(m[4]).getTime() - 6 * 864e5)), acked: '', quoted: '', quote: '', approved: '', status: 'Requested', claimed: '', note: '' }];
+    f.wos.forEach((w, i) => { const r = new Date(w.requested + 'T00:00'); const ak = new Date(r); ak.setDate(ak.getDate() + [1, 1, 3, 1, 1][i]); const q = new Date(r); q.setDate(q.getDate() + [3, 2, 7, 4, 0][i]);
+      w.acked = isoD(ak); w.quoted = i === 4 ? '' : isoD(q); });
+    f.adj = { base: { labour: 1450, transport: 1200, fuel: 1300, cpi: 1310 }, now: { labour: 1495, transport: 1222, fuel: 1255, cpi: 1342 }, cardBase: 1310, cardNow: 1342 };
+    f.seeded = true;
+  }
+  // Fee results from the Performance Model for this contractor and year
+  const feeYear = () => C.year(cfg(), yd(), months());
+  function bandNet() { const c = cfg(), d = yd(); return M.bands.reduce((a, b) => a + C.band(c, (d.bands || {})[b.id] || {}).net, 0); }
+  function budgetOf(f, line) { const ms = months(); const b = (f.budget || {})[line];
+    if (line === 'fee' && !b) return ms.map(() => cfg().settings.monthlyFee || 0);
+    return ms.map((_, i) => num((b || [])[i]) || 0); }
+  // Actuals for a month: certified amounts once certified, otherwise the claimed amounts; the fee comes from the model
+  function monthActual(f, mo, Y) {
+    const cl = f.claims[mo] || {}, a = cl.amounts || {}, certified = ['Certified', 'Paid'].includes(cl.status);
+    const fm = Y.months.find(x => x.month === mo) || {};
+    const out = { claimed: {}, certified: {}, status: cl.status || 'Not received', certifiedFlag: certified };
+    FIN_LINES.forEach(l => {
+      if (l.id === 'fee') { const hasClaim = cl.status && cl.status !== 'Not received';
+        out.claimed.fee = hasClaim ? (fm.fee ?? cfg().settings.monthlyFee) : 0; out.certified.fee = certified ? (fm.feePaid ?? fm.fee ?? cfg().settings.monthlyFee) : 0; return; }
+      if (l.id === 'band') { const last = mo === months()[months().length - 1]; out.claimed.band = last && cl.status && cl.status !== 'Not received' ? bandNet() : 0; out.certified.band = last && certified ? bandNet() : 0; return; }
+      out.claimed[l.id] = num((a[l.id] || {}).claimed) || 0;
+      const c = num((a[l.id] || {}).certified); out.certified[l.id] = certified ? (c == null ? out.claimed[l.id] : c) : 0;
+    });
+    out.claimedTotal = sum(Object.values(out.claimed)); out.certTotal = sum(Object.values(out.certified));
+    out.abatement = certified && fm.abatement ? fm.abatement : 0;
+    return out;
+  }
+  function dueDate(f, mo) { const cl = f.claims[mo] || {}; if (!cl.received) return ''; const r = new Date(cl.received + 'T00:00'); return isoD(new Date(r.getFullYear(), r.getMonth() + 1, f.payDay || 20)); }
+  function finCalc() {
+    const f = fin(), ms = months(), Y = feeYear(), act = ms.map(mo => monthActual(f, mo, Y)), td = today();
+    const budget = Object.fromEntries(FIN_LINES.map(l => [l.id, budgetOf(f, l.id)]));
+    const budMonth = ms.map((_, i) => sum(FIN_LINES.map(l => budget[l.id][i])));
+    const lastIdx = ms.reduce((a, mo, i) => (f.claims[mo] && f.claims[mo].status && f.claims[mo].status !== 'Not received') ? i : a, -1);
+    const committed = (f.wos || []).filter(w => ['Approved', 'Completed'].includes(w.status)).reduce((a, w) => a + (num(w.approved) ?? num(w.quote) ?? 0), 0);
+    const accrual = lastIdx >= 0 ? num((f.claims[ms[lastIdx]] || {}).accrual) || 0 : 0;
+    const certYtd = sum(act.map(a => a.certTotal)), claimYtd = sum(act.map(a => a.claimedTotal));
+    const budYtd = sum(budMonth.slice(0, lastIdx + 1)), budYear = sum(budMonth), budRest = sum(budMonth.slice(lastIdx + 1));
+    // Claimed-not-certified counts at claimed value for the forecast
+    const spentYtd = sum(act.map(a => a.certifiedFlag ? a.certTotal : a.claimedTotal));
+    const forecast = spentYtd + accrual + budRest + committed;
+    const overdue = ms.filter(mo => { const cl = f.claims[mo] || {}; const due = dueDate(f, mo); return cl.status && cl.status !== 'Paid' && cl.status !== 'Not received' && due && due < td; });
+    const awaiting = ms.filter(mo => ['Received', 'Under review'].includes((f.claims[mo] || {}).status));
+    const lateWo = (f.wos || []).filter(w => { const a = workDays(w.requested, w.acked || td), q = workDays(w.requested, w.quoted || td); return (a != null && a > 1) || (q != null && q > 3 && ['Requested', 'Quoted'].includes(w.status) || (w.quoted && q > 3)); });
+    const byLine = FIN_LINES.map(l => { const b = budget[l.id], by = sum(b.slice(0, lastIdx + 1)), c = sum(act.map(a => a.certified[l.id])), cl = sum(act.map(a => a.claimed[l.id]));
+      const spent = sum(act.map(a => a.certifiedFlag ? a.certified[l.id] : a.claimed[l.id]));
+      return { ...l, year: sum(b), ytd: by, claimed: cl, certified: c, spent, varYtd: by - spent, rest: sum(b) - spent }; });
+    return { f, ms, Y, act, budget, budMonth, lastIdx, committed, accrual, certYtd, claimYtd, spentYtd, budYtd, budYear, budRest, forecast, overdue, awaiting, lateWo, byLine };
+  }
+  const finHead = (title, sub) => `<div class="fin-head"><div><div class="label">Financials · ${esc(S.ui.contractor)} · ${esc(yearObj().name)}</div><h1>${title}</h1><p class="muted">${sub}</p></div>
+    <div class="row no-print"><button class="btn" data-fa="xlsx">Export to Excel</button></div></div>`;
+  const pill = s => `<span class="fin-pill fp-${s.replace(/\s+/g, '-').toLowerCase()}">${esc(s)}</span>`;
+
+  function vFinance() {
+    const R = finCalc(), { ms, act } = R, varY = R.budYear - R.forecast;
+    const lastMo = R.lastIdx >= 0 ? ms[R.lastIdx] : null;
+    const notes = [];
+    R.byLine.forEach(l => { if (l.ytd > 0 && l.spent > l.ytd * 1.1) notes.push(['bad', `${l.name} is ${pc(l.spent / l.ytd)} of its year-to-date budget (${money(l.spent)} against ${money(l.ytd)}).`]); });
+    if (R.overdue.length) notes.push(['bad', `${R.overdue.length} claim${R.overdue.length > 1 ? 's are' : ' is'} past the payment date: ${R.overdue.join(', ')}.`]);
+    if (R.awaiting.length) notes.push(['warn', `${R.awaiting.length} claim${R.awaiting.length > 1 ? 's' : ''} waiting for certification: ${R.awaiting.join(', ')}.`]);
+    if (R.lateWo.length) notes.push(['warn', `${R.lateWo.length} work order${R.lateWo.length > 1 ? 's' : ''} outside the 1 working day acknowledgement or 3 working day quote time (cl. 46.7).`]);
+    const missingChecks = ms.filter(mo => { const c = R.f.claims[mo]; return c && c.status && c.status !== 'Not received' && !(c.checks && c.checks.nc && c.checks.asset && c.checks.accrual); });
+    if (missingChecks.length) notes.push(['warn', `Claim evidence incomplete for ${missingChecks.join(', ')} (non-compliance summary, asset ID itemisation or accruals).`]);
+    if (R.Y.abatement > 0) notes.push(['info', `Abatement under the Performance Model so far this year: ${money(R.Y.abatement)}.`]);
+    if (varY < 0) notes.push(['bad', `The year-end forecast is ${money(-varY)} over budget.`]); else if (R.lastIdx >= 0) notes.push(['good', `The year-end forecast is ${money(varY)} under budget.`]);
+    const maxBar = Math.max(1, ...R.budMonth, ...act.map(a => a.certifiedFlag ? a.certTotal : a.claimedTotal));
+    const bars = ms.map((mo, i) => { const a = act[i], v = a.certifiedFlag ? a.certTotal : a.claimedTotal, b = R.budMonth[i];
+      return `<div class="fb-col" title="${esc(mo)}: budget ${money(b)}, ${a.certifiedFlag ? 'certified' : 'claimed'} ${money(v)}"><div class="fb-bars"><i class="fb-b" style="height:${b / maxBar * 100}%"></i><i class="fb-a ${a.certifiedFlag ? '' : 'pend'}" style="height:${v / maxBar * 100}%"></i></div><span>${esc(mo.slice(0, 3))}</span></div>`; }).join('');
+    let cb = 0, ca = 0; const cum = ms.map((_, i) => { cb += R.budMonth[i]; if (i <= R.lastIdx) { const a = act[i]; ca += a.certifiedFlag ? a.certTotal : a.claimedTotal; } return [cb, i <= R.lastIdx ? ca : null]; });
+    const cmax = Math.max(1, cb, R.forecast), W = 600, H = 200, x = i => 20 + i * (W - 40) / Math.max(1, ms.length - 1), yv = v => H - 10 - v / cmax * (H - 30);
+    const line = pts => pts.map((p, i) => p == null ? '' : `${i && pts[i - 1] != null ? 'L' : 'M'}${x(i).toFixed(1)},${yv(p).toFixed(1)}`).join('');
+    const fcPts = ms.map((_, i) => i < R.lastIdx ? null : i === R.lastIdx ? cum[i][1] : null); if (R.lastIdx >= 0) fcPts[ms.length - 1] = R.forecast;
+    const cumSvg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" class="fin-cum" role="img" aria-label="Cumulative budget, spend to date and forecast">
+      <path d="${line(cum.map(c => c[0]))}" class="cb"/><path d="${line(cum.map(c => c[1]))}" class="ca"/>
+      ${R.lastIdx >= 0 ? `<path d="M${x(R.lastIdx)},${yv(cum[R.lastIdx][1])}L${x(ms.length - 1)},${yv(R.forecast)}" class="cf"/><circle cx="${x(ms.length - 1)}" cy="${yv(R.forecast)}" r="4" class="cfd"/>` : ''}
+      ${ms.map((mo, i) => `<text x="${x(i)}" y="${H}" text-anchor="middle">${esc(mo.slice(0, 1))}</text>`).join('')}</svg>`;
+    return `${finHead('Financial summary', 'Budget, claims, commitments and forecast for the contract year, with abatement taken from the Performance Model.')}
+    ${howTo('finance', 'A one-page view of the contract money: what was budgeted, what has been claimed and certified, what is committed and where the year will finish. It reads the Budget, Claims and Work orders pages and the Performance Model fee results.',
+      [['Set the budget', 'Enter the year’s budget by price item and month on the <a href="#budget">Budget</a> page.'], ['Record each claim', 'Log the monthly claim on the <a href="#claims">Claims</a> page as it moves from received to certified to paid.'], ['Track work orders', 'Log quotes, approvals and variations on <a href="#workorders">Work orders</a>; approved work not yet claimed counts as committed.'], ['Read the forecast', 'Forecast = spend to date + latest accrual + budget for the months left + committed work orders.']])}
+    <div class="tiles">
+      <div class="card tile"><div class="label">Annual budget</div><div class="big">${money(R.budYear)}</div><div class="small">${money(R.budYtd)} to ${lastMo ? esc(lastMo) : 'date'}</div></div>
+      <div class="card tile"><div class="label">Spent to date</div><div class="big">${money(R.spentYtd)}</div><div class="small">${money(R.certYtd)} certified · ${money(R.spentYtd - R.certYtd)} awaiting certification</div></div>
+      <div class="card tile ${R.spentYtd > R.budYtd * 1.02 ? 'bad' : 'good'}"><div class="label">Variance to date</div><div class="big">${money(R.budYtd - R.spentYtd)}</div><div class="small">${R.spentYtd > R.budYtd ? 'over' : 'under'} the year-to-date budget</div></div>
+      <div class="card tile"><div class="label">Committed</div><div class="big">${money(R.committed)}</div><div class="small">Approved work orders not yet claimed · accrual ${money(R.accrual)}</div></div>
+      <div class="card tile ${varY < 0 ? 'bad' : 'good'}"><div class="label">Forecast year end</div><div class="big">${money(R.forecast)}</div><div class="small">${varY < 0 ? money(-varY) + ' over' : money(varY) + ' under'} budget</div></div>
+      <div class="card tile ${R.Y.abatement ? 'bad' : ''}"><div class="label">Abatement to date</div><div class="big">${money(R.Y.abatement)}</div><div class="small">Performance Fee ${R.Y.feeTotal ? pc(R.Y.feePaid / R.Y.feeTotal) : '–'} paid · <a href="#dashboard">Dashboard</a></div></div>
+    </div>
+    ${notes.length ? `<div class="card fin-notes"><h2>Needs attention</h2><ul>${notes.map(([c, t]) => `<li class="fn-${c}">${esc(t)}</li>`).join('')}</ul></div>` : ''}
+    <div class="grid2">
+      <figure class="card"><figcaption><h2>Budget and spend by month</h2><span class="muted small"><i class="lg lg-b"></i>Budget <i class="lg lg-a"></i>Certified <i class="lg lg-p"></i>Claimed, not yet certified</span></figcaption><div class="fin-bars">${bars}</div></figure>
+      <figure class="card"><figcaption><h2>Cumulative spend and forecast</h2><span class="muted small"><i class="lg lg-cb"></i>Budget <i class="lg lg-ca"></i>Spent <i class="lg lg-cf"></i>Forecast to year end</span></figcaption>${cumSvg}</figure>
+    </div>
+    <div class="card"><h2>By price item</h2><div class="tablebox"><table class="t"><thead><tr><th class="txt">Price item</th>${th('Annual budget')}${th('Budget to date')}${th('Claimed')}${th('Certified')}${th('Variance to date', '', 'Budget to date less spend to date; negative is over budget')}${th('Remaining', '', 'Annual budget less spend to date')}<th>Used</th></tr></thead><tbody>
+      ${R.byLine.map(l => `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">${esc(l.note)}</div></td><td class="num">${money(l.year)}</td><td class="num">${money(l.ytd)}</td><td class="num">${money(l.claimed)}</td><td class="num">${money(l.certified)}</td><td class="num ${l.varYtd < 0 ? 'neg' : ''}">${money(l.varYtd)}</td><td class="num">${money(l.rest)}</td><td><span class="fin-use"><i style="width:${Math.min(100, l.year ? l.spent / l.year * 100 : 0)}%" class="${l.year && l.spent > l.year ? 'over' : ''}"></i></span><span class="small">${l.year ? pc(l.spent / l.year) : '–'}</span></td></tr>`).join('')}
+      </tbody><tfoot><tr><td class="txt"><b>Total</b></td><td class="num"><b>${money(R.budYear)}</b></td><td class="num"><b>${money(R.budYtd)}</b></td><td class="num"><b>${money(R.claimYtd)}</b></td><td class="num"><b>${money(R.certYtd)}</b></td><td class="num ${R.budYtd - R.spentYtd < 0 ? 'neg' : ''}"><b>${money(R.budYtd - R.spentYtd)}</b></td><td class="num"><b>${money(R.budYear - R.spentYtd)}</b></td><td></td></tr></tfoot></table></div>
+      <p class="small muted">All amounts exclude GST (cl. 43.3). The Monthly Performance Fee is the amount certified after abatement; band adjustments are taken from the <a href="#bands">Bands</a> page in the last month of the year.</p></div>`;
+  }
+
+  function vBudget() {
+    const f = fin(), ms = months(), st = cfg().settings;
+    const rows = FIN_LINES.map(l => { const b = budgetOf(f, l.id);
+      return `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">${esc(l.note)}</div>
+        <div class="fin-fill no-print"><input type="number" min="0" step="100" placeholder="Annual $" data-annual="${l.id}" aria-label="Annual amount for ${esc(l.name)}"><button class="btn sm" data-fa="spread" data-line="${l.id}">Spread evenly</button>${l.id === 'events' ? `<button class="btn sm" data-fa="fromEvents">From event calendar</button>` : ''}${l.id === 'fee' ? `<button class="btn sm" data-fa="feeFromSetup">From Setup (${money(st.monthlyFee)}/month)</button>` : ''}</div></td>
+        ${b.map((v, i) => `<td><input type="number" min="0" step="100" value="${v || ''}" data-f="budget|${l.id}|${i}" aria-label="${esc(l.name)} ${esc(ms[i])}"></td>`).join('')}<td class="num"><b>${money(sum(b))}</b></td></tr>`; }).join('');
+    const tot = ms.map((_, i) => sum(FIN_LINES.map(l => budgetOf(f, l.id)[i])));
+    return `${finHead('Budget', 'The contract year’s budget by price item (Schedule 3, Table 6 and Appendix 2) and month.')}
+    ${howTo('budget', 'Set the budget for each price item. Type an annual amount and click <b>Spread evenly</b>, or enter each month. Event services can be filled from the event calendar at a rate per event.',
+      [['Monthly Performance Fee', 'Defaults to the monthly fee in Setup (the annual lump sums ÷ 12).'], ['Event services', `Enter the tendered rate per event, then <b>From event calendar</b> budgets each month’s events at that rate.`], ['Seasonal work', 'Load renovation months (Schedule of Rates, products) more heavily than the rest.'], ['Band adjustments', 'Budget the expected net band adjustment in the last month (paid once a year after the annual review).']])}
+    <div class="card no-print fin-rate"><label class="field">Event rate ($ per event)<input type="number" min="0" step="50" value="${esc(f.eventRate)}" data-f="eventRate"></label><span class="small muted">${(yd().events || []).length} events in the calendar this year.</span></div>
+    <div class="card"><div class="tablebox fin-grid"><table class="t"><thead><tr><th class="txt">Price item</th>${ms.map(m => `<th>${esc(m.slice(0, 3))}</th>`).join('')}<th>Year</th></tr></thead><tbody>${rows}</tbody>
+      <tfoot><tr><td class="txt"><b>Total</b></td>${tot.map(v => `<td class="num"><b>${money(v)}</b></td>`).join('')}<td class="num"><b>${money(sum(tot))}</b></td></tr></tfoot></table></div></div>`;
+  }
+
+  function vClaims() {
+    const R = finCalc(), { f, ms, act } = R; const sel = ms.includes(S.ui.claim) ? S.ui.claim : (ms[Math.max(0, R.lastIdx)] || ms[0]);
+    const i = ms.indexOf(sel), cl = f.claims[sel] || {}, a = act[i], fm = R.Y.months[i] || {}, due = dueDate(f, sel);
+    const td = today(), overdue = due && cl.status && !['Paid', 'Not received'].includes(cl.status) && due < td;
+    const cards = ms.map((mo, j) => { const c = f.claims[mo] || {}, x = act[j];
+      return `<button class="fin-mcard ${mo === sel ? 'on' : ''}" data-fa="claim" data-m="${esc(mo)}"><b>${esc(mo)}</b>${pill(c.status || 'Not received')}<span class="small">${x.claimedTotal ? money(x.certifiedFlag ? x.certTotal : x.claimedTotal) : '–'}</span></button>`; }).join('');
+    const amt = l => (cl.amounts || {})[l] || {};
+    const rows = FIN_LINES.map(l => {
+      if (l.id === 'fee') return `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">Claimed at 100%; certified at ${fm.feePct == null ? 'the Part D percentage once the month is reported' : pc(fm.feePct) + ' (Performance Model)'}</div></td><td class="num">${money(a.claimed.fee)}</td><td class="num">${a.certifiedFlag ? money(a.certified.fee) : '–'}</td><td class="num ${a.certifiedFlag && a.certified.fee < a.claimed.fee ? 'neg' : ''}">${a.certifiedFlag ? money(a.certified.fee - a.claimed.fee) : ''}</td></tr>`;
+      if (l.id === 'band') return `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">${i === ms.length - 1 ? 'Net of the <a href="#bands">Bands</a> page' : 'Only in the last month of the year'}</div></td><td class="num">${money(a.claimed.band)}</td><td class="num">${a.certifiedFlag ? money(a.certified.band) : '–'}</td><td></td></tr>`;
+      const c = amt(l.id);
+      return `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">${esc(l.note)}</div></td><td><input type="number" step="10" value="${esc(c.claimed ?? '')}" data-f="claims|${sel}|amounts|${l.id}|claimed" aria-label="${esc(l.name)} claimed"></td>
+        <td><input type="number" step="10" value="${esc(c.certified ?? '')}" placeholder="${a.certifiedFlag ? '' : 'as claimed'}" data-f="claims|${sel}|amounts|${l.id}|certified" aria-label="${esc(l.name)} certified"></td><td class="num ${a.certifiedFlag && a.certified[l.id] < a.claimed[l.id] ? 'neg' : ''}">${a.certifiedFlag ? money(a.certified[l.id] - a.claimed[l.id]) : ''}</td></tr>`; }).join('');
+    const chk = (k, label, ref) => `<label class="fin-chk"><input type="checkbox" data-f="claims|${sel}|checks|${k}" ${(cl.checks || {})[k] ? 'checked' : ''}> ${label} <span class="muted small">${ref}</span></label>`;
+    const dateF = (k, label) => `<label class="field">${label}<input type="date" value="${esc(cl[k] || '')}" data-f="claims|${sel}|${k}"></label>`;
+    const log = ms.map((mo, j) => { const c = f.claims[mo] || {}, x = act[j], d = dueDate(f, mo), late = d && c.status && !['Paid', 'Not received'].includes(c.status) && d < td;
+      const days = c.received && c.certified ? workDays(c.received, c.certified) : null;
+      return c.status && c.status !== 'Not received' ? `<tr><td class="txt"><button class="linkbtn" data-fa="claim" data-m="${esc(mo)}">${esc(mo)}</button></td><td>${pill(c.status)}</td><td>${fmtD(c.received)}</td><td>${fmtD(c.certified)}${days != null ? `<div class="small muted">${days} working days</div>` : ''}</td><td class="${late ? 'neg' : ''}">${fmtD(d)}${late ? '<div class="small">Overdue</div>' : ''}</td><td>${fmtD(c.paid)}</td><td class="num">${money(x.claimedTotal)}</td><td class="num">${x.certifiedFlag ? money(x.certTotal) : '–'}</td><td class="num">${x.abatement ? money(x.abatement) : ''}</td></tr>` : ''; }).join('');
+    return `${finHead('Claims', 'Monthly payment claims from receipt to payment (Schedule 3, clauses 46 to 49).')}
+    ${howTo('claims', 'Record each monthly claim as it comes in, certify it line by line and mark it paid. The Monthly Performance Fee is certified automatically at the Part D percentage from the Performance Model.',
+      [['Receive', 'Choose the month, set the status to Received and enter the date and the claimed amounts (itemised by asset ID, cl. 49.1).'], ['Check the evidence', 'Tick the three items the claim must include (cl. 46.9, 49.1, 49.5) and note the accrual for completed but unclaimed work.'], ['Certify', 'Enter certified amounts where they differ from the claim, set Certified and the date. Leave blank to certify as claimed.'], ['Pay', `Payment is due on the ${f.payDay}th of the month after the claim is received. Set Paid and the date.`]])}
+    <div class="fin-months no-print">${cards}</div>
+    <div class="grid2 fin-claim">
+      <div class="card"><h2>${esc(sel)} claim ${pill(cl.status || 'Not received')}</h2>
+        <div class="fin-form">
+          <label class="field">Status<select data-f="claims|${sel}|status">${CLAIM_ST.map(s => `<option ${s === (cl.status || 'Not received') ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+          ${dateF('received', 'Received')}${dateF('certified', 'Certified')}${dateF('paid', 'Paid')}
+        </div>
+        <p class="small ${overdue ? 'neg' : 'muted'}">Payment due ${due ? fmtD(due) : 'once the claim date is entered'}${overdue ? ' · overdue' : ''}.</p>
+        <div class="tablebox"><table class="t"><thead><tr><th class="txt">Price item</th><th>Claimed</th><th>Certified</th><th>Difference</th></tr></thead><tbody>${rows}</tbody>
+          <tfoot><tr><td class="txt"><b>Total excl GST</b></td><td class="num"><b>${money(a.claimedTotal)}</b></td><td class="num"><b>${a.certifiedFlag ? money(a.certTotal) : '–'}</b></td><td class="num"><b>${a.certifiedFlag ? money(a.certTotal - a.claimedTotal) : ''}</b></td></tr>
+          <tr><td class="txt small muted">GST 15%</td><td class="num small muted">${money(a.claimedTotal * 0.15)}</td><td class="num small muted">${a.certifiedFlag ? money(a.certTotal * 0.15) : ''}</td><td></td></tr></tfoot></table></div></div>
+      <div class="card"><h2>Evidence and accruals</h2>
+        ${chk('nc', 'Summary of non-compliances, deductions proposed and relief claimed', 'cl. 46.9')}
+        ${chk('asset', 'Itemised by asset ID with supporting data', 'cl. 49.1, 47.4')}
+        ${chk('accrual', 'Completed unclaimed works and commitments provided', 'cl. 49.5')}
+        <label class="field">Accrual: completed work not yet claimed ($)<input type="number" step="10" value="${esc(cl.accrual ?? '')}" data-f="claims|${sel}|accrual"></label>
+        <label class="field">Notes<textarea data-f="claims|${sel}|note" rows="3">${esc(cl.note || '')}</textarea></label>
+        <div class="fin-perf"><div class="label">Performance Model, ${esc(sel)}</div>${fm.overall == null ? '<p class="small muted">Month not reported yet.</p>' : `<p>Score <b>${fm.overall.toFixed(1)}</b> · fee ${pc(fm.feePct)} · abatement <b>${money(fm.abatement)}</b></p>`}<a href="#dashboard" class="small">Open the Dashboard</a></div>
+        <label class="field">Payment due day (of the month after the claim)<input type="number" min="1" max="28" value="${esc(f.payDay)}" data-f="payDay"></label>
+      </div>
+    </div>
+    <div class="card"><h2>Claims register</h2>${log ? `<div class="tablebox"><table class="t"><thead><tr><th class="txt">Month</th><th>Status</th><th>Received</th><th>Certified</th><th>Payment due</th><th>Paid</th><th>Claimed</th><th>Certified</th><th>Abatement</th></tr></thead><tbody>${log}</tbody></table></div>` : '<p class="muted">No claims recorded yet.</p>'}</div>`;
+  }
+
+  function vWorkOrders() {
+    const f = fin(), td = today(), ms = months(), flt = S.ui.woFilter || 'open';
+    const list = (f.wos || []).filter(w => flt === 'all' || (flt === 'open' ? !['Declined', 'Claimed'].includes(w.status) : w.status === flt));
+    const tot = st => (f.wos || []).filter(w => st.includes(w.status)).reduce((a, w) => a + (num(w.approved) ?? num(w.quote) ?? 0), 0);
+    const turn = w => { const a = workDays(w.requested, w.acked || (w.acked ? '' : td)), q = workDays(w.requested, w.quoted || td);
+      const aOk = w.acked ? a <= 1 : a <= 1, qOk = w.quoted ? q <= 3 : (q <= 3 || !['Requested', 'Quoted'].includes(w.status));
+      return `<span class="fin-sla ${aOk ? 'ok' : 'late'}" title="Acknowledged within 1 working day (cl. 46.7)">Ack ${w.acked ? a + 'd' : aOk ? 'due' : 'overdue'}</span><span class="fin-sla ${qOk ? 'ok' : 'late'}" title="Quoted within 3 working days (cl. 46.7)">Quote ${w.quoted ? q + 'd' : qOk ? 'due' : 'overdue'}</span>`; };
+    const rows = list.map(w => `<tr>
+      <td class="txt"><input type="text" value="${esc(w.ref)}" data-f="wos|${w.id}|ref" class="fin-ref" aria-label="Reference"><input type="text" value="${esc(w.title)}" data-f="wos|${w.id}|title" class="fin-title" aria-label="Description" placeholder="Description"><input type="text" value="${esc(w.note || '')}" data-f="wos|${w.id}|note" class="fin-note" placeholder="Notes" aria-label="Notes"></td>
+      <td><select data-f="wos|${w.id}|type">${WO_TYPES.map(t => `<option ${t === w.type ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+      <td class="fin-dates"><label>Requested<input type="date" value="${esc(w.requested || '')}" data-f="wos|${w.id}|requested"></label><label>Acknowledged<input type="date" value="${esc(w.acked || '')}" data-f="wos|${w.id}|acked"></label><label>Quoted<input type="date" value="${esc(w.quoted || '')}" data-f="wos|${w.id}|quoted"></label><div>${turn(w)}</div></td>
+      <td><input type="number" step="10" value="${esc(w.quote ?? '')}" data-f="wos|${w.id}|quote" aria-label="Quote"></td>
+      <td><input type="number" step="10" value="${esc(w.approved ?? '')}" data-f="wos|${w.id}|approved" aria-label="Approved"></td>
+      <td><select data-f="wos|${w.id}|status">${WO_ST.map(t => `<option ${t === w.status ? 'selected' : ''}>${t}</option>`).join('')}</select>${w.status === 'Claimed' ? `<select data-f="wos|${w.id}|claimed" aria-label="Claim month"><option value="">Claim month</option>${ms.map(m => `<option ${m === w.claimed ? 'selected' : ''}>${m}</option>`).join('')}</select>` : ''}</td>
+      <td><button class="btn ghost sm" data-fa="woDel" data-id="${w.id}" title="Delete">✕</button></td></tr>`).join('');
+    return `${finHead('Work orders and variations', 'Quotes, approvals and variations for work outside the lump sums (Schedule 3, clauses 46.5 to 46.8, 47 and 50).')}
+    ${howTo('workorders', 'Log every request for unscheduled work, event-day works, variations and provisional sum releases, from request to claim. Approved and completed work not yet claimed is the commitment used in the forecast.',
+      [['Request', 'Add a work order with the request date. The contractor must acknowledge within 1 working day and quote within 3 (cl. 46.7); late steps show red.'], ['Approve', 'Enter the approved amount (it can differ from the quote) and set Approved. No payment beyond the approved scope (cl. 47.1).'], ['Value variations', 'Use Schedule of Rates prices where they apply (cl. 50.1a); otherwise a fair valuation (cl. 50.1b).'], ['Close', 'When the work is claimed, set Claimed and pick the claim month.']])}
+    <div class="tiles">
+      <div class="card tile"><div class="label">Awaiting quote</div><div class="big">${(f.wos || []).filter(w => w.status === 'Requested').length}</div></div>
+      <div class="card tile"><div class="label">Quoted, awaiting approval</div><div class="big">${money(tot(['Quoted']))}</div></div>
+      <div class="card tile"><div class="label">Committed</div><div class="big">${money(tot(['Approved', 'Completed']))}</div><div class="small">Approved or completed, not claimed</div></div>
+      <div class="card tile"><div class="label">Claimed this year</div><div class="big">${money(tot(['Claimed']))}</div></div>
+    </div>
+    <div class="card"><div class="fin-bar"><div class="fin-seg no-print">${[['open', 'Open'], ['all', 'All'], ...WO_ST.map(s => [s, s])].map(([k, l]) => `<button class="btn sm ${flt === k ? 'primary' : ''}" data-fa="woFilter" data-v="${k}">${l}</button>`).join('')}</div><button class="btn primary no-print" data-fa="woAdd">Add work order</button></div>
+      ${rows ? `<div class="tablebox"><table class="t fin-wo"><thead><tr><th class="txt">Work order</th><th>Type</th><th>Dates and response</th><th>Quote</th><th>Approved</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No work orders in this view.</p>'}</div>`;
+  }
+
+  function vRates() {
+    const f = fin(), a = f.adj || (f.adj = { base: {}, now: {} }), st = cfg().settings;
+    const W = [['labour', 'Labour', 0.6, 'Labour Cost Index (series to be confirmed by TAU)'], ['transport', 'Transport', 0.1, 'CPI Transport Index (SE9NS2060)'], ['fuel', 'Fuel', 0.05, 'CPI Diesel Index (SAP0730)'], ['cpi', 'CPI', 0.25, 'Consumers Price Index (all groups)']];
+    const parts = W.map(([k, l, w, s]) => { const b = num(a.base[k]), n = num(a.now[k]); const ch = b && n != null ? (n - b) / b : null; return { k, l, w, s, b, n, ch, contrib: ch == null ? null : w * ch }; });
+    const ready = parts.every(p => p.contrib != null), factor = ready ? sum(parts.map(p => p.contrib)) : null;
+    const cb = num(a.cardBase), cn = num(a.cardNow), cpiCh = cb && cn != null ? (cn - cb) / cb : null, cardAdj = cpiCh == null ? null : Math.min(0.02, Math.max(0, cpiCh));
+    const lump = (st.monthlyFee || 0) * 12;
+    return `${finHead('Rate adjustments', 'The annual adjustment calculations from 1 July (Schedule 3, clauses 51 and 52).')}
+    ${howTo('rates', 'Work out the annual adjustments before the contract anniversary. Enter the March-quarter index values from Statistics New Zealand for the base date and this year.',
+      [['Cost fluctuation (cl. 52)', 'Lump sums and Schedule of Prices unit rates move by the weighted change in four indices: New Rate = Base Rate × (1 + Weighted Factor).'], ['Rate card CPI (cl. 51)', 'Unscheduled Works Rate Card rates move by CPI, capped at 2% a year and never down.'], ['Check the contractor’s figure', 'The contractor sends its calculation one month before 1 July (cl. 52.1d); compare it with the result here.']])}
+    <div class="grid2">
+      <div class="card"><h2>Cost fluctuation adjustment <span class="muted small">cl. 52</span></h2>
+        <div class="tablebox"><table class="t"><thead><tr><th class="txt">Index</th><th>Weight</th><th>Base</th><th>Now</th><th>Change</th><th>Weighted</th></tr></thead><tbody>
+        ${parts.map(p => `<tr><td class="txt"><b>${p.l}</b><div class="small muted">${esc(p.s)}</div></td><td class="num">${pc(p.w)}</td><td><input type="number" step="any" value="${esc(a.base[p.k] ?? '')}" data-f="adj|base|${p.k}" aria-label="${p.l} base"></td><td><input type="number" step="any" value="${esc(a.now[p.k] ?? '')}" data-f="adj|now|${p.k}" aria-label="${p.l} now"></td><td class="num">${p.ch == null ? '–' : (p.ch * 100).toFixed(2) + '%'}</td><td class="num">${p.contrib == null ? '–' : (p.contrib * 100).toFixed(3) + '%'}</td></tr>`).join('')}
+        </tbody><tfoot><tr><td class="txt" colspan="5"><b>Weighted factor</b></td><td class="num"><b>${factor == null ? '–' : (factor * 100).toFixed(3) + '%'}</b></td></tr></tfoot></table></div>
+        ${factor == null ? '<p class="muted small">Enter all eight index values to see the result.</p>' : `<dl class="info fin-res"><dt>Annual lump sums now</dt><dd>${money(lump)}</dd><dt>Adjusted from 1 July</dt><dd><b>${money(lump * (1 + factor))}</b> (${factor >= 0 ? '+' : ''}${money(lump * factor)})</dd><dt>Monthly Performance Fee</dt><dd>${money(st.monthlyFee)} → <b>${money(st.monthlyFee * (1 + factor))}</b></dd><dt>Unit rates</dt><dd>× ${(1 + factor).toFixed(4)}</dd></dl>
+<p class="small muted">Use the adjusted figures when setting next year’s budget.</p>`}
+      </div>
+      <div class="card"><h2>Rate card CPI adjustment <span class="muted small">cl. 51</span></h2>
+        <div class="fin-form"><label class="field">CPI, base (March quarter)<input type="number" step="any" value="${esc(a.cardBase ?? '')}" data-f="adj|cardBase"></label><label class="field">CPI, this year (March quarter)<input type="number" step="any" value="${esc(a.cardNow ?? '')}" data-f="adj|cardNow"></label></div>
+        ${cpiCh == null ? '<p class="muted small">Enter both CPI values.</p>' : `<dl class="info fin-res"><dt>CPI change</dt><dd>${(cpiCh * 100).toFixed(2)}%</dd><dt>Adjustment applied</dt><dd><b>${(cardAdj * 100).toFixed(2)}%</b>${cpiCh > 0.02 ? ' (capped at 2%)' : cpiCh < 0 ? ' (no reduction)' : ''}</dd><dt>Example: $100 rate</dt><dd>${money(100 * (1 + cardAdj))}.${String(Math.round(100 * (1 + cardAdj) * 100) % 100).padStart(2, '0')}</dd></dl>`}
+        <p class="small muted">Applies only to the Unscheduled Works Rate Card (Appendix 2). Rates change from the Contract Anniversary Date of 1 July once the Principal gives notice.</p>
+      </div>
+    </div>`;
+  }
+
+  function finXlsx() {
+    if (!window.XLSX) { toast('The Excel library has not loaded; check the connection'); return; }
+    const R = finCalc(), { f, ms, act } = R, wb = XLSX.utils.book_new();
+    const add = (name, rows) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), name);
+    add('Summary', [['Price item', 'Annual budget', 'Budget to date', 'Claimed', 'Certified', 'Variance to date', 'Remaining'], ...R.byLine.map(l => [l.name, l.year, l.ytd, l.claimed, l.certified, l.varYtd, l.rest]),
+      [], ['Committed (work orders)', R.committed], ['Latest accrual', R.accrual], ['Forecast year end', R.forecast], ['Abatement to date', R.Y.abatement]]);
+    add('Budget', [['Price item', ...ms, 'Year'], ...FIN_LINES.map(l => { const b = R.budget[l.id]; return [l.name, ...b, sum(b)]; })]);
+    add('Claims', [['Month', 'Status', 'Received', 'Certified', 'Payment due', 'Paid', 'Claimed', 'Certified amount', 'Abatement', 'Accrual', 'Notes'], ...ms.map((mo, i) => { const c = f.claims[mo] || {}; return [mo, c.status || 'Not received', c.received || '', c.certified || '', dueDate(f, mo), c.paid || '', act[i].claimedTotal, act[i].certifiedFlag ? act[i].certTotal : '', act[i].abatement, num(c.accrual) || '', c.note || '']; })]);
+    add('Work orders', [['Ref', 'Description', 'Type', 'Requested', 'Acknowledged', 'Quoted', 'Quote', 'Approved', 'Status', 'Claim month', 'Notes'], ...(f.wos || []).map(w => [w.ref, w.title, w.type, w.requested, w.acked, w.quoted, num(w.quote), num(w.approved), w.status, w.claimed || '', w.note || ''])]);
+    XLSX.writeFile(wb, `Financials ${S.ui.contractor} ${yearObj().name}.xlsx`);
+  }
+  // Inputs and buttons on the Financials pages
+  function finSet(path, val) {
+    const keys = path.split('|'); let o = fin();
+    if (keys[0] === 'wos') { o = (fin().wos || []).find(w => w.id === keys[1]); keys.splice(0, 2); }
+    for (let i = 0; i < keys.length - 1; i++) { const k = keys[i]; if (o[k] == null) o[k] = /^\d+$/.test(keys[i + 1]) ? [] : {}; o = o[k]; }
+    o[keys[keys.length - 1]] = val;
+  }
+  document.addEventListener('change', e => {
+    const t = e.target.closest('[data-f]'); if (!t) return;
+    if (t.dataset.f.startsWith('budget|')) { const f = fin(), l = t.dataset.f.split('|')[1]; if (!Array.isArray(f.budget[l])) f.budget[l] = budgetOf(f, l); }
+    const v = t.type === 'checkbox' ? t.checked : t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value;
+    finSet(t.dataset.f, v);
+    if (t.dataset.f.endsWith('|status') && t.dataset.f.startsWith('claims|') && ['Received', 'Certified', 'Paid'].includes(v)) {
+      const mo = t.dataset.f.split('|')[1], c = fin().claims[mo], k = { Received: 'received', Certified: 'certified', Paid: 'paid' }[v]; if (!c[k]) c[k] = today();
+      if (v !== 'Received' && !c.received) c.received = today();
+    }
+    save(); route(true);
+  });
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-fa]'); if (!t) return; e.preventDefault();
+    const f = fin(), ms = months(), a = t.dataset.fa;
+    if (a === 'xlsx') return finXlsx();
+    if (a === 'claim') { S.ui.claim = t.dataset.m; save(); route(true); return; }
+    if (a === 'spread') { const inp = document.querySelector(`[data-annual="${t.dataset.line}"]`), v = num(inp && inp.value); if (v == null) { toast('Type the annual amount first'); return; }
+      f.budget[t.dataset.line] = ms.map(() => Math.round(v / ms.length)); }
+    if (a === 'fromEvents') { const r = num(f.eventRate); if (!r) { toast('Enter the event rate first'); return; } f.budget.events = ms.map(mo => (yd().events || []).filter(x => x.month === mo).length * r); }
+    if (a === 'feeFromSetup') f.budget.fee = ms.map(() => cfg().settings.monthlyFee || 0);
+    if (a === 'woAdd') { const n = (f.wos || []).length + 1; f.wos.unshift({ id: 'wo' + Date.now(), ref: 'WO-' + String(n).padStart(3, '0'), title: '', type: 'Unscheduled work', requested: today(), acked: '', quoted: '', quote: '', approved: '', status: 'Requested', claimed: '', note: '' }); S.ui.woFilter = 'open'; }
+    if (a === 'woDel') { if (!confirm('Delete this work order?')) return; f.wos = f.wos.filter(w => w.id !== t.dataset.id); }
+    if (a === 'woFilter') S.ui.woFilter = t.dataset.v;
+    save(); route(true);
+  });
+
   /* ---------- drop-down menus in the top bar (Performance Model, Specifications) ---------- */
   function menuToggle(m, open) {
     if (!m) return; const btn = m.querySelector('.tab-btn'), list = m.querySelector('.tab-list');
@@ -1102,7 +1420,7 @@
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); } });
 
   /* ---------- routing & events ---------- */
-  const views = { dashboard: vDashboard, events: vEvents, deductions: vDeductions, bands: vBands, model: vModel, overview: vOverview, setup: vSetup, help: vHelp, spec: vSpec, general: vGeneral, contract: vContract };
+  const views = { dashboard: vDashboard, events: vEvents, deductions: vDeductions, bands: vBands, model: vModel, overview: vOverview, setup: vSetup, help: vHelp, spec: vSpec, general: vGeneral, contract: vContract, finance: vFinance, budget: vBudget, claims: vClaims, workorders: vWorkOrders, rates: vRates };
   function route(keepScroll) {
     const v = (location.hash || '#overview').slice(1), name = views[v] ? v : 'overview';
     document.querySelectorAll('.tabs a').forEach(a => a.setAttribute('aria-current', a.dataset.view === name ? 'page' : 'false'));

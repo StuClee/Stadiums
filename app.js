@@ -469,7 +469,7 @@
     return `
     <div class="head"><div><div class="label">${esc(M.version)}</div><h1>Model reference</h1></div></div>
     <div class="card"><h2>KPI scorecard (Part B)</h2><div class="tablebox"><table class="t kt"><thead><tr><th>KPI</th><th>Name</th><th>TS section</th><th class="num">Standards</th><th class="num">Event-scored</th><th class="num">Avg weight</th><th class="num">Pass</th></tr></thead><tbody>
-      ${M.kpis.map(k => `<tr><td><span class="pill-k">${k.id}</span></td><td>${esc(k.name)}</td><td>TS ${esc(k.ts)} ${esc(k.service)}</td><td class="num">${M.standards.filter(s => s.kpi === k.id).length}</td><td class="num">${M.standards.filter(s => s.kpi === k.id && s.event).length}</td><td class="num">${pc(C.avgWeight(c, k.id))}</td><td class="num">${c.pass[k.id]}</td></tr>`).join('')}
+      ${M.kpis.map(k => `<tr><td><span class="pill-k">${k.id}</span></td><td>${esc(k.name)}</td><td>${String(k.ts).split(/,\s*/).map(n => `<a href="#spec" data-specsec="${esc(n)}" title="Open Technical Specification section ${esc(n)}">TS ${esc(n)}</a>`).join(', ')} ${esc(k.service)}</td><td class="num">${M.standards.filter(s => s.kpi === k.id).length}</td><td class="num">${M.standards.filter(s => s.kpi === k.id && s.event).length}</td><td class="num">${pc(C.avgWeight(c, k.id))}</td><td class="num">${c.pass[k.id]}</td></tr>`).join('')}
       <tr class="sub"><td colspan="5">Total</td><td class="num">${pc(wTot)}</td><td></td></tr></tbody></table></div></div>
     <div class="grid">
       <div class="card"><h2>Scoring (Part C)</h2><table class="t"><thead><tr><th>Cat.</th><th>Category</th><th class="num">Points</th></tr></thead><tbody>
@@ -482,7 +482,7 @@
       <div class="row"><select data-kfilter><option value="all">All KPIs</option><option value="event" ${f === 'event' ? 'selected' : ''}>Event-scored only</option><option value="critical" ${f === 'critical' ? 'selected' : ''}>Critical only</option><option value="Report only" ${f === 'Report only' ? 'selected' : ''}>Report only (Usage Cameras, not scored)</option>${M.kpis.map(k => `<option value="${k.id}" ${f === k.id ? 'selected' : ''}>${k.id} ${esc(k.name)}</option>`).join('')}</select>
       <input type="text" data-q placeholder="Search standards" value="${esc(S.ui.q || '')}"></div></div>
       <div class="tablebox"><table class="t"><thead><tr><th>Std</th><th>Standard and target</th><th>KPI link</th><th>Cat.</th><th class="num">Points</th></tr></thead><tbody>
-      ${list.map(s => `<tr><td><span class="pill-k">${s.ref}</span>${s.critical ? '<div class="crit">CRITICAL</div>' : ''}</td><td class="txt"><b>${esc(s.name)}</b><div class="small">${esc(s.target || '')}</div><details><summary>Measurement</summary><dl class="info"><dt>Applies</dt><dd>${esc(s.applies || '')}</dd><dt>Method</dt><dd>${esc(s.measure || '')}</dd><dt>By</dt><dd>${esc(s.by || '')}</dd></dl></details></td><td class="small">${esc(s.link)}</td><td>${s.event ? 'A' + (s.cat ? ' + ' + s.cat : '') : esc(s.cat)}</td><td class="num">${s.event ? c.settings.eventPoints : ''}${s.event && s.cat ? ' / ' : ''}${s.cat ? C.points(c, s.ref) : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+      ${list.map(s => `<tr><td><span class="pill-k">${s.ref}</span>${s.critical ? '<div class="crit">CRITICAL</div>' : ''}</td><td class="txt"><b>${esc(s.name)}</b><div class="small">${esc(s.target || '')}</div><details><summary>Measurement</summary><dl class="info"><dt>Applies</dt><dd>${esc(s.applies || '')}</dd><dt>Method</dt><dd>${esc(s.measure || '')}</dd><dt>By</dt><dd>${esc(s.by || '')}</dd></dl></details></td><td class="small">${esc(s.link)}${specSecOfStd(s.ref) ? `<div><a href="#spec" data-specstd="${esc(s.ref)}" class="no-print">Read in spec</a></div>` : ''}</td><td>${s.event ? 'A' + (s.cat ? ' + ' + s.cat : '') : esc(s.cat)}</td><td class="num">${s.event ? c.settings.eventPoints : ''}${s.event && s.cat ? ' / ' : ''}${s.cat ? C.points(c, s.ref) : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
   }
 
   /* ---------- overview: the model in plain English ---------- */
@@ -825,6 +825,13 @@
         <p>For each band line, enter the tendered lump sum, minimum and maximum quantities, the rate above the maximum and the credit below the minimum, then the quantity logged for the year and the units above the maximum that TAU caused.</p>
         <ul><li>Units above the maximum are paid only where TAU caused them (the lesser of the two).</li>
         <li>Units below the minimum earn the Principal a credit, reduced to ${pc(st.creditShare)} when <b>All met</b> is ticked.</li></ul>` },
+      { id: 'spec', title: 'Tech spec tab (the Technical Specification)', body: `
+        <p>The Tech spec tab holds the full Stadiums Maintenance Technical Specification (Schedule 2, ${esc((window.SPEC || {}).date || '')}), word for word from the Word document, laid out like the design-led edition.</p>
+        <ul><li><b>Search:</b> type a standard (M1.4), a clause number (8.3) or words (Captain's Run). Every clause containing all the words is listed, best match first. Click one to open it with the words highlighted; Back to results returns to the list.</li>
+        <li><b>Browse:</b> pick a section from the contents. The clause bar jumps within the section; the buttons at the bottom turn to the previous or next section.</li>
+        <li><b>Standards:</b> each performance standard shows its target, where it applies, how it is measured and by whom. See in the Model register opens the same standard in the Model tab. In the Model tab, Read in spec and the TS section links go the other way.</li>
+        <li><b>Appendices</b> A to D are drawings and schedules, so open them in the Word specification or the design-led PDF.</li></ul>
+        <p class="muted small">When the Word specification changes, regenerate the tab: <code>python make_ts.py "&lt;spec&gt;.docx" ts.json</code> then <code>python make_spec_js.py ts.json spec.js</code>, and upload spec.js.</p>` },
       { id: 'model', title: 'Model and Model overview tabs', body: `
         <p><b>Model</b> lists the KPIs, scoring categories, score to fee table, escalation ladder and all ${M.standards.length} performance standards with their targets and how they are measured. Use the filter and search to find a standard.</p>
         <p><b>Model overview</b> explains the model in pictures: how a month is scored, the weightings and the escalation steps. It is useful for briefing new staff.</p>` },
@@ -889,8 +896,134 @@
     } finally { btn.disabled = false; }
   }
 
+  /* ---------- technical spec: magazine-style reader with search (spec.js, built from the Word spec) ---------- */
+  const SP = window.SPEC || { sections: [] };
+  const secId = s => s.n || s.app;
+  const secLabel = s => s.n ? 'Section ' + s.n : 'Appendix ' + s.app;
+  const secKpis = s => s.n ? M.kpis.filter(k => String(k.ts).split(/,\s*/).includes(s.n)) : [];
+  const specFind = id => SP.sections.find(s => secId(s) === id);
+  const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const specWords = q => (q || '').toLowerCase().split(/\s+/).filter(w => w.length > 1);
+  // Escape, then mark the search words
+  function hl(text, ws) {
+    let h = esc(text);
+    if (ws && ws.length) h = h.replace(new RegExp('(' + ws.map(w => reEsc(esc(w))).join('|') + ')', 'gi'), '<mark>$1</mark>');
+    return h;
+  }
+  const cellHtml = (t, ws) => {
+    const lines = String(t || '').split('\n'), items = lines.filter(l => l.startsWith('• '));
+    if (!items.length) return lines.map(l => hl(l, ws)).join('<br>');
+    return lines.filter(l => !l.startsWith('• ')).map(l => `<div>${hl(l, ws)}</div>`).join('') + `<ul>${items.map(l => `<li>${hl(l.slice(2), ws)}</li>`).join('')}</ul>`;
+  };
+  const STD = Object.fromEntries(M.standards.map(s => [s.ref, s]));
+  function specBlocks(blocks, ws) {
+    let h = '', list = [];
+    const flush = () => { if (list.length) { h += `<ul class="sp-list">${list.map(t => `<li>${hl(t, ws)}</li>`).join('')}</ul>`; list = []; } };
+    for (const [type, v] of blocks) {
+      if (type === 'l') { list.push(v); continue; }
+      flush();
+      if (type === 'p') { h += `<p class="${/:$/.test(v) ? 'sp-lead' : ''}">${hl(v, ws)}</p>`; continue; }
+      const rows = v, head = rows[0] || [];
+      if (head.length >= 6 && /ref/i.test(head[0])) {
+        // Performance standards table: one card per standard
+        h += `<div class="sp-stds">${rows.slice(1).map(r => {
+          const st = STD[r[0]];
+          return `<article class="sp-std" id="spec-std-${esc(r[0])}"><header><span class="sp-ref">${hl(r[0], ws)}</span><b>${hl(r[1], ws)}</b>${st && st.critical ? '<span class="sp-crit">Critical</span>' : ''}${st && st.event ? '<span class="sp-tag">Event-scored</span>' : ''}</header>
+            <div class="sp-target">${cellHtml(r[2], ws)}</div>
+            <dl class="sp-meta"><dt>${esc(head[3] || 'Applies')}</dt><dd>${cellHtml(r[3], ws)}</dd><dt>${esc(head[4] || 'Method')}</dt><dd>${cellHtml(r[4], ws)}</dd><dt>${esc(head[5] || 'By')}</dt><dd>${cellHtml(r[5], ws)}</dd>${r[6] ? `<dt>${esc(head[6] || 'KPI link')}</dt><dd>${cellHtml(r[6], ws)}</dd>` : ''}</dl>
+            ${st ? `<a class="sp-go no-print" href="#model" data-stdgo="${esc(r[0])}">See in the Model register</a>` : ''}</article>`;
+        }).join('')}</div>`;
+      } else if (head.length === 2) {
+        // Two-column fact table (background, outcome statement, scope)
+        h += `<dl class="sp-facts">${rows.slice(/^item$/i.test(head[0]) ? 1 : 0).map(r => `<dt>${hl(r[0], ws)}</dt><dd>${cellHtml(r[1], ws)}</dd>`).join('')}</dl>`;
+      } else {
+        h += `<div class="tablebox"><table class="t sp-table"><thead><tr>${head.map(c => `<th>${hl(c, ws)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r => `<tr>${r.map(c => `<td class="txt">${cellHtml(c, ws)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      }
+    }
+    flush();
+    return h;
+  }
+  // Search index: one entry per clause
+  const subText = u => (u.n + ' ' + u.t + ' ' + u.b.map(([t, v]) => t === 't' ? v.map(r => r.join(' ')).join(' ') : v).join(' ')).replace(/\s+/g, ' ');
+  const SPIDX = SP.sections.flatMap(s => s.subs.map(u => ({ s, u, text: subText(u), low: subText(u).toLowerCase() })));
+  function specSearch(q) {
+    const ws = specWords(q); if (!ws.length) return [];
+    const code = (q || '').trim().toUpperCase();
+    return SPIDX.map(x => {
+      if (!ws.every(w => x.low.includes(w))) return null;
+      let score = ws.reduce((a, w) => a + x.low.split(w).length - 1, 0) + (ws.every(w => (x.u.t + ' ' + x.s.t).toLowerCase().includes(w)) ? 20 : 0) + (x.u.n === q.trim() ? 50 : 0) + (STD[code] && x.text.includes(code) ? 30 : 0);
+      return { ...x, score };
+    }).filter(Boolean).sort((a, b) => b.score - a.score);
+  }
+  function snippet(text, ws) {
+    const low = text.toLowerCase(), i = Math.max(0, Math.min(...ws.map(w => { const j = low.indexOf(w); return j < 0 ? Infinity : j; })));
+    const a = Math.max(0, i - 70), b = Math.min(text.length, i + 170);
+    return (a ? '… ' : '') + hl(text.slice(a, b), ws) + (b < text.length ? ' …' : '');
+  }
+  function specHitsHtml(q) {
+    const ws = specWords(q); if (!ws.length) return '';
+    const hits = specSearch(q);
+    if (!hits.length) return `<p class="muted small sp-nohit">No clause in the specification contains ${ws.map(w => `“${esc(w)}”`).join(' and ')}.</p>`;
+    return `<div class="sp-hits-head small muted">${hits.length} clause${hits.length === 1 ? '' : 's'} found${hits.length > 40 ? ', showing the best 40' : ''}</div>
+      <ol class="sp-hits">${hits.slice(0, 40).map(x => `<li><a href="#spec" data-specgo="${esc(secId(x.s))}" data-specsub="${esc(x.u.n)}"><span class="sp-hit-ref">${esc(x.u.n)}</span><span><b>${hl(x.u.t, ws)}</b> <span class="muted small">${esc(secLabel(x.s))} · ${esc(x.s.t)}</span><span class="sp-snip">${snippet(x.text, ws)}</span></span></a></li>`).join('')}</ol>`;
+  }
+  function renderSpecHits(q) {
+    S.ui.specQ = q; save();
+    const box = $('#specHits'); if (box) box.innerHTML = specHitsHtml(q);
+    const lay = $('.sp-layout'); if (lay) lay.hidden = !!specWords(q).length;
+  }
+  function vSpec() {
+    const cur = specFind(S.ui.specSec || '') || null, q = S.ui.specQ || '', ws = specWords(S.ui.specHl || '');
+    const nStd = M.standards.length, nClause = SPIDX.length;
+    const toc = SP.sections.map(s => `<a href="#spec" data-specgo="${esc(secId(s))}" class="${cur === s ? 'on' : ''}${s.subs.length ? '' : ' empty'}"><span class="sp-num">${esc(secId(s))}</span><span>${esc(s.t)}</span></a>`).join('');
+    const idx = cur ? SP.sections.indexOf(cur) : -1, prev = SP.sections[idx - 1], next = SP.sections[idx + 1];
+    let pane;
+    if (!cur) {
+      pane = `<div class="sp-contents"><h2 class="sp-h2">Contents</h2><div class="sp-cgrid">${SP.sections.map(s => {
+        const ks = secKpis(s);
+        return `<a href="#spec" data-specgo="${esc(secId(s))}" class="sp-ccard${s.subs.length ? '' : ' empty'}"><span class="sp-cnum">${esc(secId(s))}</span><span class="sp-ctitle">${esc(s.t)}</span><span class="sp-cmeta">${s.n ? '' : 'Appendix · '}${s.subs.length ? s.subs.length + ' clauses' : 'In the Word specification'}${ks.length ? ' · ' + ks.map(k => k.id).join(', ') : ''}</span></a>`;
+      }).join('')}</div></div>`;
+    } else {
+      const ks = secKpis(cur);
+      pane = `<article class="sp-section" id="spec-top">
+        <header class="sp-banner"><div class="sp-bnum">${esc(secId(cur))}</div><div><div class="sp-kicker">${esc(secLabel(cur))} · Schedule 2 Technical Specification</div><h2>${esc(cur.t)}</h2>
+          ${ks.length ? `<div class="sp-kpis">${ks.map(k => `<a href="#model" data-kpigo="${k.id}" class="sp-kchip">${k.id} ${esc(k.name)} · ${pc(C.avgWeight(cfg(), k.id))} avg weight</a>`).join('')}</div>` : ''}</div></header>
+        ${cur.subs.length ? `<nav class="sp-subnav no-print">${cur.subs.map(u => `<a href="#spec" data-specgo="${esc(secId(cur))}" data-specsub="${esc(u.n)}">${esc(u.n)} ${esc(u.t)}</a>`).join('')}</nav>` :
+          `<p class="muted sp-empty">${cur.n ? 'This section is not used in this contract.' : 'This appendix is drawings and schedules. Open it in the Word specification or the design-led PDF.'}</p>`}
+        ${cur.subs.map(u => `<section class="sp-clause" id="spec-${esc(u.n)}"><h3><span class="sp-cn">${esc(u.n)}</span>${hl(u.t, ws)}</h3>${specBlocks(u.b, ws)}</section>`).join('')}
+        <footer class="sp-pager no-print">${prev ? `<a class="btn" href="#spec" data-specgo="${esc(secId(prev))}">← ${esc(secId(prev))} ${esc(prev.t)}</a>` : '<span></span>'}<a class="btn" href="#spec" data-specgo="">Contents</a>${next ? `<a class="btn" href="#spec" data-specgo="${esc(secId(next))}">${esc(secId(next))} ${esc(next.t)} →</a>` : '<span></span>'}</footer>
+      </article>`;
+    }
+    return `
+    <header class="sp-cover">
+      <div><div class="sp-kicker">Schedule 2 · ${esc(SP.site)}</div><h1>${esc(SP.kind)} <em>${esc(SP.title)}</em></h1>
+        <p>${esc(SP.status)} · ${esc(SP.date)} · Tātaki Auckland Unlimited</p></div>
+      <dl class="sp-stats"><div><dt>Sections</dt><dd>${SP.sections.filter(s => s.n && s.subs.length).length}</dd></div><div><dt>Clauses</dt><dd>${nClause}</dd></div><div><dt>Standards</dt><dd>${nStd}</dd></div></dl>
+    </header>
+    ${howTo('spec', 'The full Stadiums Maintenance Technical Specification, word for word from the Word document. Each performance standard links to the same standard in the Model register, where its scoring is set.',
+      [['Search', 'Type a standard (e.g. M1.4), a clause (e.g. 8.3) or words (e.g. Captain\'s Run, slip hazard). Every matching clause is listed with the words highlighted.'],
+       ['Browse', 'Pick a section from the contents. Use the clause bar to jump within it, and the buttons at the bottom to turn the page.'],
+       ['Link to scoring', 'The KPI chip under a section title, and See in the Model register under each standard, open the Model tab at that KPI or standard.'],
+       ['Print', 'Print section prints the section on screen.']])}
+    <div class="card sp-search no-print"><input type="search" id="specQ" placeholder="Search the specification: a standard (GD1.5), a clause (11.4) or words (event readiness)" value="${esc(q)}" aria-label="Search the technical specification" autocomplete="off">
+      ${cur ? '<button class="btn" data-act="specPrint">Print section</button>' : ''}<div id="specHits" aria-live="polite">${specHitsHtml(q)}</div></div>
+    <div class="sp-layout" ${specWords(q).length ? 'hidden' : ''}>
+      <nav class="sp-toc no-print" aria-label="Specification sections"><a href="#spec" data-specgo="" class="${cur ? '' : 'on'}"><span class="sp-num">≡</span><span>Contents</span></a>${toc}</nav>
+      <div id="specPane" class="sp-pane">${ws.length && cur ? `<div class="sp-hlnote no-print">Highlighting <mark>${esc(S.ui.specHl)}</mark> <button class="btn" data-act="specClearHl">Clear</button> <button class="btn" data-act="specBack">Back to results</button></div>` : ''}${pane}</div>
+    </div>`;
+  }
+  // Open the spec at a section, clause or standard
+  function specGo(sec, sub) {
+    S.ui.specSec = sec; save();
+    if (location.hash !== '#spec') { history.replaceState(null, '', '#spec'); }
+    route();
+    const el = sub ? document.getElementById(sub) : document.querySelector('.sp-layout');
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (sub) { el.classList.add('help-flash'); setTimeout(() => el.classList.remove('help-flash'), 1600); } }
+  }
+  const specSecOfStd = ref => { const s = SP.sections.find(s => s.subs.some(u => u.b.some(([t, v]) => t === 't' && v.some(r => r[0] === ref)))); return s ? secId(s) : ''; };
+
   /* ---------- routing & events ---------- */
-  const views = { dashboard: vDashboard, events: vEvents, deductions: vDeductions, bands: vBands, model: vModel, overview: vOverview, setup: vSetup, help: vHelp };
+  const views = { dashboard: vDashboard, events: vEvents, deductions: vDeductions, bands: vBands, model: vModel, overview: vOverview, setup: vSetup, help: vHelp, spec: vSpec };
   function route(keepScroll) {
     const v = (location.hash || '#dashboard').slice(1), name = views[v] ? v : 'dashboard';
     document.querySelectorAll('.tabs a').forEach(a => a.setAttribute('aria-current', a.dataset.view === name ? 'page' : 'false'));
@@ -915,6 +1048,13 @@
     if (t.dataset.dsort) { e.preventDefault(); const so = S.ui.dedSort || { by: 'month', dir: -1 }; S.ui.dedSort = so.by === t.dataset.dsort ? { by: so.by, dir: -so.dir } : { by: t.dataset.dsort, dir: t.dataset.dsort === 'standard' || t.dataset.dsort === 'kpi' ? 1 : -1 }; S.ui.dedAllOpen = true; save(); route(true); return; }
     if (t.dataset.gomonth) { e.preventDefault(); S.ui.month = t.dataset.gomonth; save(); route(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     if (t.dataset.goytd) { e.preventDefault(); const el = document.getElementById('dedYtd'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if ('specgo' in t.dataset) { e.preventDefault();
+      if (t.closest('#specHits')) { S.ui.specHl = S.ui.specQ; S.ui.specQ = ''; }
+      specGo(t.dataset.specgo, t.dataset.specsub ? 'spec-' + t.dataset.specsub : ''); return; }
+    if (t.dataset.stdgo) { e.preventDefault(); S.ui.kfilter = 'all'; S.ui.q = t.dataset.stdgo; save(); location.hash = '#model'; return; }
+    if (t.dataset.kpigo) { e.preventDefault(); S.ui.kfilter = t.dataset.kpigo; S.ui.q = ''; save(); location.hash = '#model'; return; }
+    if (t.dataset.specstd) { e.preventDefault(); const ref = t.dataset.specstd; S.ui.specHl = ''; S.ui.specQ = ''; specGo(specSecOfStd(ref), 'spec-std-' + ref); return; }
+    if (t.dataset.specsec) { e.preventDefault(); S.ui.specHl = ''; S.ui.specQ = ''; specGo(t.dataset.specsec, ''); return; }
     if (t.dataset.helpgo) { e.preventDefault(); const el = document.getElementById(t.dataset.helpgo === 'ask' ? 'ask' : 'help-' + t.dataset.helpgo); if (el) { if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('help-flash'); setTimeout(() => el.classList.remove('help-flash'), 1500); } return; }
     const act = t.dataset.act; if (!act) return;
     const d = yd();
@@ -930,6 +1070,9 @@
     if (act === 'addDed') { (d.deductions = d.deductions || []).push({ id: uid('d'), month: S.ui.month, ref: M.standards.find(s => s.cat).ref, count: 1, confirmed: false, note: '' }); dirty(); save(); route(true); }
     if (act === 'delDed') { const id = t.closest('[data-did]').dataset.did; d.deductions = d.deductions.filter(x => x.id !== id); save(); route(true); }
     if (act === 'sendQ') sendQuestion(t);
+    if (act === 'specClearHl') { S.ui.specHl = ''; save(); route(true); return; }
+    if (act === 'specBack') { S.ui.specQ = S.ui.specHl; S.ui.specHl = ''; save(); route(); const b = $('#specQ'); if (b) b.focus(); return; }
+    if (act === 'specPrint') { window.print(); return; }
     if (act === 'exportXlsx') exportXlsx();
     if (act === 'exportJson') download(`stadium-performance-model-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(S, null, 1));
     if (act === 'importJson') $('#importFile').click();
@@ -946,6 +1089,7 @@
   document.addEventListener('input', e => {
     const t = e.target, d = yd();
     if (t.id === 'helpQ') { renderHits(t.value); return; }
+    if (t.id === 'specQ') { renderSpecHits(t.value); return; }
     if (t.matches('[data-evnote]')) { const ev = curEvent(), ref = t.closest('[data-ref]').dataset.ref; ev.results[ref].note = t.value; save(); }
     else if (t.matches('[data-ev="name"], [data-ev="signedBy"]')) { curEvent()[t.dataset.ev] = t.value; dirty(); save(); }
     else if (t.matches('[data-d="note"]')) { const x = d.deductions.find(x => x.id === t.closest('[data-did]').dataset.did); x.note = t.value; save(); }

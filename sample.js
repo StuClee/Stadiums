@@ -10,6 +10,11 @@ window.SAMPLE = (function () {
     ['2026-09-19', 'Rugby league international (sample)', 'A', false, {}],
     ['2026-10-17', 'A-League round (sample)', 'B', true, { 'R1.7': 'Repair at the northern penalty spot not level at readiness.' }],
     ['2026-10-31', 'A-League round (sample)', 'B', false, {}],
+    ['2026-07-18', 'NPC rugby round (sample)', 'B', false, { 'M1.1': 'Grid mean 26.4 mm, above the upper limit.' }, 'NHS'],
+    ['2026-08-22', 'NPC rugby round (sample)', 'B', false, {}, 'NHS'],
+    ['2026-09-26', 'NPC semi-final (sample)', 'A', false, { 'L1.5': 'Touch-in-goal lines re-marked after the readiness walk.' }, 'NHS'],
+    ['2026-08-01', 'Club rugby league final (sample)', 'B', false, {}, 'WSS'],
+    ['2026-10-10', 'Speedway season opener: infield protection (sample)', 'N', false, { 'O1.4': 'Turf protection flooring laid two hours late.' }, 'WSS'],
   ];
   const deductions = [
     ['Jul-2026', 'M1.7', 2, true, 'Wheel rutting at two turning zones after a wet cut.'],
@@ -31,10 +36,10 @@ window.SAMPLE = (function () {
   function monthOf(d) { const [y, m] = d.split('-'); return MN[+m - 1] + '-' + y; }
   function build(model) {
     const evStds = model.standards.filter(s => s.event);
-    const ev = events.map(([date, name, tier, first, fails], i) => {
+    const ev = events.map(([date, name, tier, first, fails, venue], i) => {
       const results = {};
       evStds.forEach(s => { if (s.kpi === 'KPI-V' && !first) return; results[s.ref] = fails[s.ref] ? { r: 'fail', note: fails[s.ref] } : { r: 'pass', note: '' }; });
-      return { id: 'e' + (i + 1), date, month: monthOf(date), name, tier, firstAfterRenovation: first, results,
+      return { id: 'e' + (i + 1), date, month: monthOf(date), name, tier, firstAfterRenovation: first, results, venue: venue || 'GMS',
                signedBy: "FieldTurf NZ turf manager and Principal's Representative (sample)" };
     });
     const de = deductions.map(([month, ref, count, confirmed, note], i) => ({ id: 'd' + (i + 1), month, ref, count, confirmed, note }));

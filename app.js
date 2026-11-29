@@ -44,6 +44,15 @@
   const cfg = () => C.cfgFrom(S.settings);
   const yearObj = () => S.years.find(y => y.id === S.ui.year) || S.years[0];
   const months = () => yearObj().months;
+  /* Venues in the contract. Events, deductions, work orders, budgets and claims carry a venue; the Performance Model scores all venues together. */
+  const VENUES = [{ id: 'GMS', name: 'Go Media Stadium Mt Smart', short: 'Mt Smart' }, { id: 'NHS', name: 'North Harbour Stadium', short: 'North Harbour' }, { id: 'WSS', name: 'Western Springs Stadium', short: 'Western Springs' }];
+  const venue = () => VENUES.some(v => v.id === S.ui.venue) ? S.ui.venue : 'all';
+  const vName = id => (VENUES.find(v => v.id === id) || {}).name || id;
+  const vOf = x => x.venue || 'GMS';
+  // The data for the venue chosen in the top bar (same objects, filtered lists); writes still go to yd()
+  const ydv = () => { const d = yd(), v = venue(); if (v === 'all') return d;
+    return { ...d, events: (d.events || []).filter(x => vOf(x) === v), deductions: (d.deductions || []).filter(x => vOf(x) === v) }; };
+  const vBadge = x => venue() === 'all' ? `<span class="ct-vb v-${vOf(x)}">${esc((VENUES.find(v => v.id === vOf(x)) || {}).short || '')}</span>` : '';
   const yd = (c = S.ui.contractor, y = S.ui.year) => (((S.data[c] = S.data[c] || {})[y] = S.data[c][y] || emptyData()));
   const hasData = () => Object.values(S.data).some(ys => Object.values(ys || {}).some(d => (d.events || []).length || (d.deductions || []).length));
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 2200); }
@@ -71,6 +80,7 @@
 
   /* ---------- top bar ---------- */
   function renderCtx() {
+    $('#venueSel').innerHTML = `<option value="all">All venues</option>` + VENUES.map(v => `<option value="${v.id}" ${v.id === venue() ? 'selected' : ''} title="${esc(v.name)}">${esc(v.short)}</option>`).join('');
     $('#contractorSel').innerHTML = S.contractors.map(s => `<option ${s === S.ui.contractor ? 'selected' : ''}>${esc(s)}</option>`).join('');
     $('#yearSel').innerHTML = S.years.map(y => `<option value="${y.id}" ${y.id === S.ui.year ? 'selected' : ''}>${esc(y.name)}</option>`).join('');
     if (!months().includes(S.ui.month)) S.ui.month = defaultMonth();
@@ -80,7 +90,7 @@
 
   /* ---------- dashboard ---------- */
   function vDashboard() {
-    const c = cfg(), d = yd(), Y = C.year(c, d, months()), m = Y.months.find(x => x.month === S.ui.month) || Y.months[0];
+    const c = cfg(), d = ydv(), Y = C.year(c, d, months()), m = Y.months.find(x => x.month === S.ui.month) || Y.months[0];
     const st = c.settings;
     const ytd = S.ui.dashView === 'ytd';
     // Year to date = months reported from the start of the year up to the month chosen in the top bar
@@ -267,7 +277,7 @@
   function drawCharts(target, forceLight) {
     if (!window.Chart) return [];
     const cv = target || { score: $('#chScore'), fee: $('#chFee') };
-    const c = cfg(), Y = C.year(c, yd(), months()), P = palette(forceLight), st = c.settings;
+    const c = cfg(), Y = C.year(c, ydv(), months()), P = palette(forceLight), st = c.settings;
     const X = forceLight ? { animation: false, devicePixelRatio: 3, responsive: false } : {};
     Chart.defaults.font.family = '"Source Sans 3", "Segoe UI", system-ui, sans-serif'; Chart.defaults.color = P.muted;
     const labels = Y.months.map(m => m.month.replace('-20', ' '));
@@ -299,7 +309,7 @@
 
   /* ---------- events ---------- */
   function vEvents() {
-    const c = cfg(), d = yd(), evs = (d.events || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    const c = cfg(), d = ydv(), evs = (d.events || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     let ev = evs.find(e => e.id === S.ui.event);
     const evKpis = M.kpis.filter(k => C.eventKpi(k.id));
     const evTipKpi = (e, k) => {
@@ -324,7 +334,7 @@
     };
     const list = evs.map(e => { const nf = Object.values(e.results || {}).filter(r => r.r === 'fail').length, nna = Object.values(e.results || {}).filter(r => r.r === 'na').length;
       const ok = months().includes(e.month);
-      return `<tr class="${e.id === S.ui.event ? 'ev-sel' : ''}"><td style="white-space:nowrap">${esc(e.date)}</td><td><a href="#events" data-event="${e.id}" title="Open the scorecard to mark or change results"><b>${esc(e.name || 'Untitled event')}</b></a>${e.firstAfterRenovation ? ' <span class="chip">First after renovation</span>' : ''}${ok ? '' : ' <span class="warn-note">Date outside this contract year</span>'}</td>
+      return `<tr class="${e.id === S.ui.event ? 'ev-sel' : ''}"><td style="white-space:nowrap">${esc(e.date)}</td><td><a href="#events" data-event="${e.id}" title="Open the scorecard to mark or change results"><b>${esc(e.name || 'Untitled event')}</b></a>${vBadge(e)}${e.firstAfterRenovation ? ' <span class="chip">First after renovation</span>' : ''}${ok ? '' : ' <span class="warn-note">Date outside this contract year</span>'}</td>
         <td>${esc(e.tier ? 'Tier ' + e.tier : '')}</td><td class="num" data-tip="${evTipResult(e)}">${nf ? `<span class="status s-fail">${nf} fail${nf > 1 ? 's' : ''}</span>` : '<span class="status s-pass">All pass</span>'}${nna ? `<div class="small muted">${nna} N/A</div>` : ''}</td>
         ${evKpis.map(k => { const v = C.eventScore(c, e, k.id); return `<td class="num h" style="${heatColour(v, c.pass[k.id])}" data-tip="${evTipKpi(e, k)}">${v == null ? '' : v}</td>`; }).join('')}</tr>`; }).join('');
     let detail = '';
@@ -347,6 +357,7 @@
         <div class="row"><a href="#events" class="btn" data-act="toList">Back to event list</a><span class="muted small">${checked} of ${total} standards checked${Object.values(ev.results || {}).filter(r => r.r === 'na').length ? ` (${Object.values(ev.results || {}).filter(r => r.r === 'na').length} N/A)` : ''}</span><button class="btn" data-act="allPass">Mark unchecked as pass</button><button class="btn danger" data-act="delEvent">Delete event</button></div></div></div>
       <div class="card kv">
         <label class="field">Event date<input type="date" data-ev="date" value="${esc(ev.date || '')}"></label>
+        <label class="field">Venue<select data-ev="venue">${VENUES.map(v => `<option value="${v.id}" ${v.id === vOf(ev) ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
         <label class="field">Event and code<input type="text" data-ev="name" value="${esc(ev.name || '')}" placeholder="e.g. NRL round 12"></label>
         <label class="field">Tier<select data-ev="tier"><option value="">–</option><option ${ev.tier === 'A' ? 'selected' : ''} value="A">Tier A: internationals, finals, marquee</option><option ${ev.tier === 'B' ? 'selected' : ''} value="B">Tier B: regular season</option></select></label>
         <label class="field">Signed off by<input type="text" data-ev="signedBy" value="${esc(ev.signedBy || '')}"></label>
@@ -370,11 +381,11 @@
 
   /* ---------- monthly deductions and relief ---------- */
   function vDeductions() {
-    const c = cfg(), d = yd(), mo = S.ui.month, Mx = C.month(c, d, months(), mo);
+    const c = cfg(), d = ydv(), mo = S.ui.month, Mx = C.month(c, d, months(), mo);
     const rows = (d.deductions || []).map((x, i) => ({ x, i })).filter(o => o.x.month === mo);
     const opts = sel => M.kpis.map(k => `<optgroup label="${k.id} ${esc(k.name)}">${M.standards.filter(s => s.kpi === k.id && s.cat).map(s => `<option value="${s.ref}" ${s.ref === sel ? 'selected' : ''}>${s.ref} ${esc(s.name)} (cat ${s.cat}, ${C.points(c, s.ref)} pts)</option>`).join('')}</optgroup>`).join('') + `<optgroup label="Report only: Usage Cameras (not scored)">${M.standards.filter(s => s.kpi === 'Report only').map(s => `<option value="${s.ref}" ${s.ref === sel ? 'selected' : ''}>${s.ref} ${esc(s.name)}${s.critical ? ' (critical)' : ''}</option>`).join('')}</optgroup>`;
     const dRows = rows.map(({ x }) => { const s = C.STD[x.ref] || {};
-      return `<tr data-did="${x.id}"><td style="min-width:260px"><select data-d="ref">${opts(x.ref)}</select><div class="small muted">${esc(s.link || '')}${s.critical ? ' · <span class="crit">CRITICAL</span>' : ''}</div></td>
+      return `<tr data-did="${x.id}"><td style="min-width:260px"><select data-d="ref">${opts(x.ref)}</select><select data-d="venue" aria-label="Venue" class="ded-venue">${VENUES.map(v => `<option value="${v.id}" ${v.id === vOf(x) ? 'selected' : ''}>${esc(v.short)}</option>`).join('')}</select><div class="small muted">${esc(s.link || '')}${s.critical ? ' · <span class="crit">CRITICAL</span>' : ''}</div></td>
         <td><input type="number" min="0" step="1" data-d="count" value="${esc(x.count)}" style="max-width:80px"></td>
         <td><label class="row small"><input type="checkbox" data-d="confirmed" ${x.confirmed ? 'checked' : ''}> Confirmed</label></td>
         <td class="num">${x.confirmed ? (Number(x.count) || 0) * C.points(c, x.ref) : '–'}</td>
@@ -536,7 +547,7 @@
       <text x="500" y="112" text-anchor="middle" class="ov-t ov-s">Paid at the tendered rate only</text><text x="500" y="128" text-anchor="middle" class="ov-t ov-s">for extra units TAU caused</text></svg>`;
 
     // live example from the current data
-    const Y = C.year(c, yd(), months()), m = Y.months.find(z => z.month === S.ui.month) || Y.months[0];
+    const Y = C.year(c, ydv(), months()), m = Y.months.find(z => z.month === S.ui.month) || Y.months[0];
     const mK = m.kpi['KPI-M'];
     const example = m.overall == null ? '' : `
       <div class="card"><h2>A worked example from ${esc(S.ui.contractor)}, ${esc(m.month)}</h2>
@@ -661,7 +672,7 @@
     if (!window.jspdf || !window.Chart) return toast('PDF library not loaded. Check your connection and try again.');
     btn.disabled = true; const old = btn.textContent; btn.textContent = 'Preparing...';
     try {
-      const { jsPDF } = window.jspdf, c = cfg(), d = yd(), Y = C.year(c, d, months()), m = Y.months.find(x => x.month === S.ui.month) || Y.months[0], st = c.settings;
+      const { jsPDF } = window.jspdf, c = cfg(), d = ydv(), Y = C.year(c, d, months()), m = Y.months.find(x => x.month === S.ui.month) || Y.months[0], st = c.settings;
       const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
       const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), mg = 14;
       const teal = [28, 106, 100], ink = [23, 36, 34], muted = [90, 104, 102], line = [213, 223, 221], red = [179, 65, 47], green = [46, 125, 79];
@@ -825,6 +836,12 @@
         <p>For each band line, enter the tendered lump sum, minimum and maximum quantities, the rate above the maximum and the credit below the minimum, then the quantity logged for the year and the units above the maximum that TAU caused.</p>
         <ul><li>Units above the maximum are paid only where TAU caused them (the lesser of the two).</li>
         <li>Units below the minimum earn the Principal a credit, reduced to ${pc(st.creditShare)} when <b>All met</b> is ticked.</li></ul>` },
+      { id: 'venues', title: 'Venues: Mt Smart, North Harbour and Western Springs', body: `
+        <p>The contract covers Go Media Stadium Mt Smart, North Harbour Stadium and Western Springs Stadium. Choose a venue in the top bar, or <b>All venues</b> for the contract view.</p>
+        <ul><li><b>Performance Model:</b> every event and deduction carries a venue (set on the scorecard and the deduction row). The contract score, fee and abatement always use all three venues together. With one venue chosen, the Dashboard, Events, Monthly and Model overview pages show that venue’s events and deductions only, as a venue score; the Dashboard (All venues) has a Results by venue table.</li>
+        <li><b>Financials:</b> each venue has its own budget and claim amounts, which add up to the contract totals. The Monthly Performance Fee is split by the venue shares on the Budget page. Pick a venue to edit its budget or claim amounts; All venues shows the totals and a By venue table. Claim status, dates and evidence apply to the whole monthly claim. Band adjustments and the claim accrual are contract-wide.</li>
+        <li><b>Contract dashboard:</b> events, renovation, garden and hard surface work are shown and ticked off venue by venue; turnarounds are measured between events at the same stadium. The indicative event list in Schedule 3 is for Mt Smart; add North Harbour and Western Springs events on the Events page.</li>
+        <li>Data entered before venues were added is treated as Mt Smart.</li></ul>` },
       { id: 'home', title: 'Contract dashboard', body: `
         <p>The Contract dashboard opens first and shows the contract at a glance for the contractor and year in the top bar.</p>
         <ul><li><b>Tiles:</b> events delivered, upcoming events, the year-to-date score, programme work done, work orders completed and the value certified.</li>
@@ -1129,15 +1146,28 @@
   function fin() {
     const d = yd();
     if (!d.fin) d.fin = { budget: {}, claims: {}, wos: [], adj: { base: {}, now: {} }, payDay: 20, eventRate: '' };
+    finMigrate(d.fin);
     if (!d.fin.seeded && !S.sampleCleared && window.SAMPLE && S.ui.contractor === SAMPLE.contractor && !d.fin.wos.length && !Object.keys(d.fin.claims).length) seedFin(d.fin);
     return d.fin;
   }
+  // Older single-venue data: budget lines and claim amounts at the top level belong to Mt Smart
+  function finMigrate(f) {
+    const isLine = k => FIN_LINES.some(l => l.id === k);
+    if (f.budget && Object.keys(f.budget).some(isLine)) f.budget = { GMS: f.budget };
+    Object.values(f.claims || {}).forEach(c => { if (c.amounts && Object.keys(c.amounts).some(isLine)) c.amounts = { GMS: c.amounts }; });
+    (f.wos || []).forEach(w => { if (!w.venue) w.venue = 'GMS'; });
+    if (!f.feeSplit) f.feeSplit = { GMS: 0.45, NHS: 0.3, WSS: 0.25 };
+  }
+  const VSCALE = { GMS: 1, NHS: 0.6, WSS: 0.45 };
   function seedFin(f) {
     const ms = months(), fee = cfg().settings.monthlyFee || 0;
     const evN = mo => (yd().events || []).filter(e => e.month === mo).length;
     f.eventRate = 4200;
-    f.budget = { fee: ms.map(() => fee), events: ms.map(mo => Math.max(1, evN(mo)) * 4200), sor: ms.map((_, i) => [6000, 6000, 9000, 14000, 22000, 9000, 6000, 6000, 18000, 6000, 6000, 6000][i] || 6000),
+    const base = { events: ms.map(mo => Math.max(1, evN(mo)) * 4200), sor: ms.map((_, i) => [6000, 6000, 9000, 14000, 22000, 9000, 6000, 6000, 18000, 6000, 6000, 6000][i] || 6000),
       prod: ms.map((_, i) => [3000, 3000, 6000, 9000, 15000, 4000, 3000, 3000, 12000, 3000, 3000, 3000][i] || 3000), unsched: ms.map(() => 4000), prov: ms.map(() => 2500), band: ms.map((_, i) => i === ms.length - 1 ? 15000 : 0) };
+    f.feeSplit = { GMS: 0.45, NHS: 0.3, WSS: 0.25 };
+    f.budget = Object.fromEntries(VENUES.map(v => [v.id, { fee: ms.map(() => Math.round(fee * f.feeSplit[v.id])),
+      ...Object.fromEntries(Object.entries(base).map(([k, arr]) => [k, k === 'events' && v.id !== 'GMS' ? ms.map((_, i) => [0, 4200, 0, 4200, 0, 0, 4200, 0, 4200, 0, 4200, 0][i] * (v.id === 'NHS' ? 1 : 0.5)) : k === 'band' && v.id !== 'GMS' ? ms.map(() => 0) : arr.map(x => Math.round(x * (k === 'events' ? 1 : VSCALE[v.id]) / 100) * 100)]))}]));
     const st = ['Paid', 'Paid', 'Certified', 'Under review', 'Received'];
     ms.slice(0, 5).forEach((mo, i) => {
       const e = monthEnd(mo), rec = new Date(e); rec.setDate(rec.getDate() + 5);
@@ -1146,7 +1176,7 @@
       const a = { events: Math.max(1, evN(mo)) * 4200, sor: [5400, 7100, 10250, 16900, 8800][i], prod: [2600, 3900, 6400, 11800, 5200][i], unsched: [0, 6850, 3200, 12400, 0][i], prov: [0, 0, 2500, 0, 0][i] };
       const certd = i < 3 ? { ...a, sor: a.sor - [0, 450, 0][i], unsched: a.unsched - [0, 0, 600][i] } : {};
       f.claims[mo] = { status: st[i], received: isoD(rec), certified: i < 3 ? isoD(cert) : '', paid: i < 2 ? isoD(paid) : '', accrual: i === 4 ? 3800 : '',
-        amounts: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, { claimed: v, certified: certd[k] ?? '' }])),
+        amounts: Object.fromEntries(VENUES.map(vn => [vn.id, Object.fromEntries(Object.entries(a).map(([k, v]) => { const x = k === 'events' ? (vn.id === 'GMS' ? v : vn.id === 'NHS' && i % 2 ? 4200 : 0) : Math.round(v * VSCALE[vn.id] / 10) * 10, cx = certd[k] == null ? '' : k === 'events' ? x : Math.round(certd[k] * VSCALE[vn.id] / 10) * 10; return [k, { claimed: x, certified: cx }]; }))])),
         checks: { nc: i < 4, asset: i < 4, accrual: i !== 3 }, note: ['', 'SoR R4.2 coring quantity reduced to the measured area.', 'Provisional sum for drainage investigation released.', '', ''][i] };
     });
     const m = ms;
@@ -1156,6 +1186,8 @@
       { id: 'wo3', ref: 'WO-003', title: 'Drainage repair at the northern touchline', type: 'Variation', requested: isoD(new Date(monthEnd(m[3]).getTime() - 18 * 864e5)), acked: '', quoted: '', quote: 12400, approved: 12400, status: 'Claimed', claimed: m[3], note: 'Valued from the Schedule of Rates (cl. 50.1a).' },
       { id: 'wo4', ref: 'WO-004', title: 'Concert turf protection: lay and lift flooring', type: 'Event-day works', requested: isoD(new Date(monthEnd(m[4]).getTime() - 25 * 864e5)), acked: '', quoted: '', quote: 18600, approved: 17900, status: 'Approved', claimed: '', note: 'Negotiated down from the quote.' },
       { id: 'wo5', ref: 'WO-005', title: 'Hedge renewal, main entrance garden', type: 'Unscheduled work', requested: isoD(new Date(monthEnd(m[4]).getTime() - 6 * 864e5)), acked: '', quoted: '', quote: '', approved: '', status: 'Requested', claimed: '', note: '' }];
+    ['GMS', 'GMS', 'NHS', 'GMS', 'WSS'].forEach((v, i) => { f.wos[i].venue = v; });
+    f.wos[2].title = 'Drainage repair at the northern touchline, North Harbour';
     f.wos.forEach((w, i) => { const r = new Date(w.requested + 'T00:00'); const ak = new Date(r); ak.setDate(ak.getDate() + [1, 1, 3, 1, 1][i]); const q = new Date(r); q.setDate(q.getDate() + [3, 2, 7, 4, 0][i]);
       w.acked = isoD(ak); w.quoted = i === 4 ? '' : isoD(q); });
     f.adj = { base: { labour: 1450, transport: 1200, fuel: 1300, cpi: 1310 }, now: { labour: 1495, transport: 1222, fuel: 1255, cpi: 1342 }, cardBase: 1310, cardNow: 1342 };
@@ -1164,33 +1196,39 @@
   // Fee results from the Performance Model for this contractor and year
   const feeYear = () => C.year(cfg(), yd(), months());
   function bandNet() { const c = cfg(), d = yd(); return M.bands.reduce((a, b) => a + C.band(c, (d.bands || {})[b.id] || {}).net, 0); }
-  function budgetOf(f, line) { const ms = months(); const b = (f.budget || {})[line];
-    if (line === 'fee' && !b) return ms.map(() => cfg().settings.monthlyFee || 0);
-    return ms.map((_, i) => num((b || [])[i]) || 0); }
+  const vIds = (v = venue()) => v === 'all' ? VENUES.map(x => x.id) : [v];
+  const share = (f, v = venue()) => vIds(v).reduce((a, id) => a + (num((f.feeSplit || {})[id]) ?? 0), 0);
+  function budgetOf(f, line, v = venue()) { const ms = months();
+    return ms.map((_, i) => vIds(v).reduce((a, id) => { const b = ((f.budget || {})[id] || {})[line];
+      if (line === 'fee' && !b) return a + Math.round((cfg().settings.monthlyFee || 0) * (num((f.feeSplit || {})[id]) ?? 0));
+      return a + (num((b || [])[i]) || 0); }, 0)); }
   // Actuals for a month: certified amounts once certified, otherwise the claimed amounts; the fee comes from the model
-  function monthActual(f, mo, Y) {
-    const cl = f.claims[mo] || {}, a = cl.amounts || {}, certified = ['Certified', 'Paid'].includes(cl.status);
+  function monthActual(f, mo, Y, v = venue()) {
+    const cl = f.claims[mo] || {}, certified = ['Certified', 'Paid'].includes(cl.status), sh = share(f, v), ids = vIds(v);
+    const amt = (line, k) => ids.reduce((s, id) => s + (num((((cl.amounts || {})[id] || {})[line] || {})[k]) || 0), 0);
+    const certAmt = line => ids.reduce((s, id) => { const x = (((cl.amounts || {})[id] || {})[line] || {}); const c = num(x.certified); return s + (c == null ? (num(x.claimed) || 0) : c); }, 0);
     const fm = Y.months.find(x => x.month === mo) || {};
     const out = { claimed: {}, certified: {}, status: cl.status || 'Not received', certifiedFlag: certified };
     FIN_LINES.forEach(l => {
       if (l.id === 'fee') { const hasClaim = cl.status && cl.status !== 'Not received';
-        out.claimed.fee = hasClaim ? (fm.fee ?? cfg().settings.monthlyFee) : 0; out.certified.fee = certified ? (fm.feePaid ?? fm.fee ?? cfg().settings.monthlyFee) : 0; return; }
-      if (l.id === 'band') { const last = mo === months()[months().length - 1]; out.claimed.band = last && cl.status && cl.status !== 'Not received' ? bandNet() : 0; out.certified.band = last && certified ? bandNet() : 0; return; }
-      out.claimed[l.id] = num((a[l.id] || {}).claimed) || 0;
-      const c = num((a[l.id] || {}).certified); out.certified[l.id] = certified ? (c == null ? out.claimed[l.id] : c) : 0;
+        out.claimed.fee = hasClaim ? (fm.fee ?? cfg().settings.monthlyFee) * sh : 0; out.certified.fee = certified ? (fm.feePaid ?? fm.fee ?? cfg().settings.monthlyFee) * sh : 0; return; }
+      if (l.id === 'band') { const last = mo === months()[months().length - 1] && v === 'all'; out.claimed.band = last && cl.status && cl.status !== 'Not received' ? bandNet() : 0; out.certified.band = last && certified ? bandNet() : 0; return; }
+      out.claimed[l.id] = amt(l.id, 'claimed');
+      out.certified[l.id] = certified ? certAmt(l.id) : 0;
     });
     out.claimedTotal = sum(Object.values(out.claimed)); out.certTotal = sum(Object.values(out.certified));
-    out.abatement = certified && fm.abatement ? fm.abatement : 0;
+    out.abatement = certified && fm.abatement ? fm.abatement * sh : 0;
     return out;
   }
   function dueDate(f, mo) { const cl = f.claims[mo] || {}; if (!cl.received) return ''; const r = new Date(cl.received + 'T00:00'); return isoD(new Date(r.getFullYear(), r.getMonth() + 1, f.payDay || 20)); }
-  function finCalc() {
-    const f = fin(), ms = months(), Y = feeYear(), act = ms.map(mo => monthActual(f, mo, Y)), td = today();
-    const budget = Object.fromEntries(FIN_LINES.map(l => [l.id, budgetOf(f, l.id)]));
+  function finCalc(v = venue()) {
+    const f = fin(), ms = months(), Y = feeYear(), act = ms.map(mo => monthActual(f, mo, Y, v)), td = today();
+    const budget = Object.fromEntries(FIN_LINES.map(l => [l.id, budgetOf(f, l.id, v)]));
+    const wos = (f.wos || []).filter(w => v === 'all' || (w.venue || 'GMS') === v);
     const budMonth = ms.map((_, i) => sum(FIN_LINES.map(l => budget[l.id][i])));
     const lastIdx = ms.reduce((a, mo, i) => (f.claims[mo] && f.claims[mo].status && f.claims[mo].status !== 'Not received') ? i : a, -1);
-    const committed = (f.wos || []).filter(w => ['Approved', 'Completed'].includes(w.status)).reduce((a, w) => a + (num(w.approved) ?? num(w.quote) ?? 0), 0);
-    const accrual = lastIdx >= 0 ? num((f.claims[ms[lastIdx]] || {}).accrual) || 0 : 0;
+    const committed = wos.filter(w => ['Approved', 'Completed'].includes(w.status)).reduce((a, w) => a + (num(w.approved) ?? num(w.quote) ?? 0), 0);
+    const accrual = lastIdx >= 0 && v === 'all' ? num((f.claims[ms[lastIdx]] || {}).accrual) || 0 : 0;
     const certYtd = sum(act.map(a => a.certTotal)), claimYtd = sum(act.map(a => a.claimedTotal));
     const budYtd = sum(budMonth.slice(0, lastIdx + 1)), budYear = sum(budMonth), budRest = sum(budMonth.slice(lastIdx + 1));
     // Claimed-not-certified counts at claimed value for the forecast
@@ -1198,13 +1236,13 @@
     const forecast = spentYtd + accrual + budRest + committed;
     const overdue = ms.filter(mo => { const cl = f.claims[mo] || {}; const due = dueDate(f, mo); return cl.status && cl.status !== 'Paid' && cl.status !== 'Not received' && due && due < td; });
     const awaiting = ms.filter(mo => ['Received', 'Under review'].includes((f.claims[mo] || {}).status));
-    const lateWo = (f.wos || []).filter(w => { const a = workDays(w.requested, w.acked || td), q = workDays(w.requested, w.quoted || td); return (a != null && a > 1) || (q != null && q > 3 && ['Requested', 'Quoted'].includes(w.status) || (w.quoted && q > 3)); });
+    const lateWo = wos.filter(w => { const a = workDays(w.requested, w.acked || td), q = workDays(w.requested, w.quoted || td); return (a != null && a > 1) || (q != null && q > 3 && ['Requested', 'Quoted'].includes(w.status) || (w.quoted && q > 3)); });
     const byLine = FIN_LINES.map(l => { const b = budget[l.id], by = sum(b.slice(0, lastIdx + 1)), c = sum(act.map(a => a.certified[l.id])), cl = sum(act.map(a => a.claimed[l.id]));
       const spent = sum(act.map(a => a.certifiedFlag ? a.certified[l.id] : a.claimed[l.id]));
       return { ...l, year: sum(b), ytd: by, claimed: cl, certified: c, spent, varYtd: by - spent, rest: sum(b) - spent }; });
-    return { f, ms, Y, act, budget, budMonth, lastIdx, committed, accrual, certYtd, claimYtd, spentYtd, budYtd, budYear, budRest, forecast, overdue, awaiting, lateWo, byLine };
+    return { f, v, wos, ms, Y, act, budget, budMonth, lastIdx, committed, accrual, certYtd, claimYtd, spentYtd, budYtd, budYear, budRest, forecast, overdue, awaiting, lateWo, byLine };
   }
-  const finHead = (title, sub) => `<div class="fin-head"><div><div class="label">Financials · ${esc(S.ui.contractor)} · ${esc(yearObj().name)}</div><h1>${title}</h1><p class="muted">${sub}</p></div>
+  const finHead = (title, sub) => `<div class="fin-head"><div><div class="label">Financials · ${esc(venue() === 'all' ? 'All venues' : vName(venue()))} · ${esc(S.ui.contractor)} · ${esc(yearObj().name)}</div><h1>${title}</h1><p class="muted">${sub}</p></div>
     <div class="row no-print"><button class="btn" data-fa="xlsx">Export to Excel</button></div></div>`;
   const pill = s => `<span class="fin-pill fp-${s.replace(/\s+/g, '-').toLowerCase()}">${esc(s)}</span>`;
 
@@ -1240,13 +1278,16 @@
       <div class="card tile ${R.spentYtd > R.budYtd * 1.02 ? 'bad' : 'good'}"><div class="label">Variance to date</div><div class="big">${money(R.budYtd - R.spentYtd)}</div><div class="small">${R.spentYtd > R.budYtd ? 'over' : 'under'} the year-to-date budget</div></div>
       <div class="card tile"><div class="label">Committed</div><div class="big">${money(R.committed)}</div><div class="small">Approved work orders not yet claimed · accrual ${money(R.accrual)}</div></div>
       <div class="card tile ${varY < 0 ? 'bad' : 'good'}"><div class="label">Forecast year end</div><div class="big">${money(R.forecast)}</div><div class="small">${varY < 0 ? money(-varY) + ' over' : money(varY) + ' under'} budget</div></div>
-      <div class="card tile ${R.Y.abatement ? 'bad' : ''}"><div class="label">Abatement to date</div><div class="big">${money(R.Y.abatement)}</div><div class="small">Performance Fee ${R.Y.feeTotal ? pc(R.Y.feePaid / R.Y.feeTotal) : '–'} paid · <a href="#dashboard">Dashboard</a></div></div>
+      <div class="card tile ${R.Y.abatement ? 'bad' : ''}"><div class="label">Abatement to date${R.v === 'all' ? '' : ' (venue share)'}</div><div class="big">${money(R.Y.abatement * share(R.f))}</div><div class="small">Performance Fee ${R.Y.feeTotal ? pc(R.Y.feePaid / R.Y.feeTotal) : '–'} paid · <a href="#dashboard">Dashboard</a></div></div>
     </div>
     ${notes.length ? `<div class="card fin-notes"><h2>Needs attention</h2><ul>${notes.map(([c, t]) => `<li class="fn-${c}">${esc(t)}</li>`).join('')}</ul></div>` : ''}
     <div class="grid2">
       <figure class="card"><figcaption><h2>Budget and spend by month</h2><span class="muted small"><i class="lg lg-b"></i>Budget <i class="lg lg-a"></i>Certified <i class="lg lg-p"></i>Claimed, not yet certified</span></figcaption><div class="fin-bars">${bars}</div></figure>
       <figure class="card"><figcaption><h2>Cumulative spend and forecast</h2><span class="muted small"><i class="lg lg-cb"></i>Budget <i class="lg lg-ca"></i>Spent <i class="lg lg-cf"></i>Forecast to year end</span></figcaption>${cumSvg}</figure>
     </div>
+    ${R.v === 'all' ? `<div class="card"><h2>By venue</h2><div class="tablebox"><table class="t"><thead><tr><th class="txt">Venue</th>${th('Annual budget')}${th('Budget to date')}${th('Spent to date')}${th('Variance to date')}${th('Committed')}${th('Forecast year end', '', 'Venue forecast excludes the contract accrual and band adjustments')}<th>Used</th></tr></thead><tbody>
+      ${VENUES.map(x => { const r = finCalc(x.id); return `<tr><td class="txt"><b>${esc(x.name)}</b><div class="small muted">Fee share ${pc(share(R.f, x.id))}</div></td><td class="num">${money(r.budYear)}</td><td class="num">${money(r.budYtd)}</td><td class="num">${money(r.spentYtd)}</td><td class="num ${r.budYtd - r.spentYtd < 0 ? 'neg' : ''}">${money(r.budYtd - r.spentYtd)}</td><td class="num">${money(r.committed)}</td><td class="num">${money(r.forecast)}</td><td><span class="fin-use"><i style="width:${Math.min(100, r.budYear ? r.spentYtd / r.budYear * 100 : 0)}%"></i></span><span class="small">${r.budYear ? pc(r.spentYtd / r.budYear) : '–'}</span></td></tr>`; }).join('')}
+      </tbody></table></div></div>` : ''}
     <div class="card"><h2>By price item</h2><div class="tablebox"><table class="t"><thead><tr><th class="txt">Price item</th>${th('Annual budget')}${th('Budget to date')}${th('Claimed')}${th('Certified')}${th('Variance to date', '', 'Budget to date less spend to date; negative is over budget')}${th('Remaining', '', 'Annual budget less spend to date')}<th>Used</th></tr></thead><tbody>
       ${R.byLine.map(l => `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">${esc(l.note)}</div></td><td class="num">${money(l.year)}</td><td class="num">${money(l.ytd)}</td><td class="num">${money(l.claimed)}</td><td class="num">${money(l.certified)}</td><td class="num ${l.varYtd < 0 ? 'neg' : ''}">${money(l.varYtd)}</td><td class="num">${money(l.rest)}</td><td><span class="fin-use"><i style="width:${Math.min(100, l.year ? l.spent / l.year * 100 : 0)}%" class="${l.year && l.spent > l.year ? 'over' : ''}"></i></span><span class="small">${l.year ? pc(l.spent / l.year) : '–'}</span></td></tr>`).join('')}
       </tbody><tfoot><tr><td class="txt"><b>Total</b></td><td class="num"><b>${money(R.budYear)}</b></td><td class="num"><b>${money(R.budYtd)}</b></td><td class="num"><b>${money(R.claimYtd)}</b></td><td class="num"><b>${money(R.certYtd)}</b></td><td class="num ${R.budYtd - R.spentYtd < 0 ? 'neg' : ''}"><b>${money(R.budYtd - R.spentYtd)}</b></td><td class="num"><b>${money(R.budYear - R.spentYtd)}</b></td><td></td></tr></tfoot></table></div>
@@ -1254,18 +1295,25 @@
   }
 
   function vBudget() {
-    const f = fin(), ms = months(), st = cfg().settings;
+    const f = fin(), ms = months(), st = cfg().settings, v = venue(), all = v === 'all';
+    const evsV = (yd().events || []).filter(x => all || (x.venue || 'GMS') === v);
     const rows = FIN_LINES.map(l => { const b = budgetOf(f, l.id);
+      if (all) return `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">${VENUES.map(x => `${esc(x.short)} ${money(sum(budgetOf(f, l.id, x.id)))}`).join(' · ')}</div></td>${b.map(x => `<td class="num">${x ? money(x) : '–'}</td>`).join('')}<td class="num"><b>${money(sum(b))}</b></td></tr>`;
       return `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">${esc(l.note)}</div>
-        <div class="fin-fill no-print"><input type="number" min="0" step="100" placeholder="Annual $" data-annual="${l.id}" aria-label="Annual amount for ${esc(l.name)}"><button class="btn sm" data-fa="spread" data-line="${l.id}">Spread evenly</button>${l.id === 'events' ? `<button class="btn sm" data-fa="fromEvents">From event calendar</button>` : ''}${l.id === 'fee' ? `<button class="btn sm" data-fa="feeFromSetup">From Setup (${money(st.monthlyFee)}/month)</button>` : ''}</div></td>
-        ${b.map((v, i) => `<td><input type="number" min="0" step="100" value="${v || ''}" data-f="budget|${l.id}|${i}" aria-label="${esc(l.name)} ${esc(ms[i])}"></td>`).join('')}<td class="num"><b>${money(sum(b))}</b></td></tr>`; }).join('');
+        ${l.id === 'band' ? '' : `<div class="fin-fill no-print"><input type="number" min="0" step="100" placeholder="Annual $" data-annual="${l.id}" aria-label="Annual amount for ${esc(l.name)}"><button class="btn sm" data-fa="spread" data-line="${l.id}">Spread evenly</button>${l.id === 'events' ? `<button class="btn sm" data-fa="fromEvents">From event calendar</button>` : ''}${l.id === 'fee' ? `<button class="btn sm" data-fa="feeFromSetup">From Setup × ${pc(share(f))}</button>` : ''}</div>`}</td>
+        ${b.map((x, i) => `<td><input type="number" min="0" step="100" value="${x || ''}" data-f="budget|${v}|${l.id}|${i}" aria-label="${esc(l.name)} ${esc(ms[i])}"></td>`).join('')}<td class="num"><b>${money(sum(b))}</b></td></tr>`; }).join('');
     const tot = ms.map((_, i) => sum(FIN_LINES.map(l => budgetOf(f, l.id)[i])));
-    return `${finHead('Budget', 'The contract year’s budget by price item (Schedule 3, Table 6 and Appendix 2) and month.')}
-    ${howTo('budget', 'Set the budget for each price item. Type an annual amount and click <b>Spread evenly</b>, or enter each month. Event services can be filled from the event calendar at a rate per event.',
-      [['Monthly Performance Fee', 'Defaults to the monthly fee in Setup (the annual lump sums ÷ 12).'], ['Event services', `Enter the tendered rate per event, then <b>From event calendar</b> budgets each month’s events at that rate.`], ['Seasonal work', 'Load renovation months (Schedule of Rates, products) more heavily than the rest.'], ['Band adjustments', 'Budget the expected net band adjustment in the last month (paid once a year after the annual review).']])}
-    <div class="card no-print fin-rate"><label class="field">Event rate ($ per event)<input type="number" min="0" step="50" value="${esc(f.eventRate)}" data-f="eventRate"></label><span class="small muted">${(yd().events || []).length} events in the calendar this year.</span></div>
-    <div class="card"><div class="tablebox fin-grid"><table class="t"><thead><tr><th class="txt">Price item</th>${ms.map(m => `<th>${esc(m.slice(0, 3))}</th>`).join('')}<th>Year</th></tr></thead><tbody>${rows}</tbody>
-      <tfoot><tr><td class="txt"><b>Total</b></td>${tot.map(v => `<td class="num"><b>${money(v)}</b></td>`).join('')}<td class="num"><b>${money(sum(tot))}</b></td></tr></tfoot></table></div></div>`;
+    const splitTot = VENUES.reduce((a, x) => a + (num((f.feeSplit || {})[x.id]) || 0), 0);
+    return `${finHead('Budget', 'The contract year’s budget by price item (Schedule 3, Table 6 and Appendix 2), venue and month.')}
+    ${howTo('budget', 'Each venue has its own budget, which adds up to the contract budget. Pick a venue in the top bar to edit it; All venues shows the totals.',
+      [['Monthly Performance Fee', 'Split across the venues by the shares below (the contract fee is in Setup).'], ['Event services', `Enter the tendered rate per event, then <b>From event calendar</b> budgets each month’s events at the venue at that rate.`], ['Seasonal work', 'Load renovation months (Schedule of Rates, products) more heavily than the rest.'], ['Band adjustments', 'Budget the expected net band adjustment in the last month (paid once a year after the annual review, contract-wide).']])}
+    <div class="card no-print fin-rate">
+      <div><div class="label">Monthly Performance Fee split by venue</div><div class="fin-split">${VENUES.map(x => `<label class="field">${esc(x.short)} %<input type="number" min="0" max="100" step="1" value="${Math.round((num((f.feeSplit || {})[x.id]) || 0) * 1000) / 10}" data-split="${x.id}"></label>`).join('')}</div>
+        <div class="small ${Math.abs(splitTot - 1) > 0.001 ? 'neg' : 'muted'}">Total ${pc(splitTot)}${Math.abs(splitTot - 1) > 0.001 ? ': the shares should add up to 100%' : ''} · contract fee ${money(st.monthlyFee)} a month</div></div>
+      ${all ? '' : `<label class="field">Event rate ($ per event)<input type="number" min="0" step="50" value="${esc(f.eventRate)}" data-f="eventRate"></label><span class="small muted">${evsV.length} events at ${esc(vName(v))} this year.</span>`}</div>
+    ${all ? '<div class="card fin-allnote small">Showing all venues. <b>Pick a venue in the top bar to edit its budget.</b></div>' : ''}
+    <div class="card"><div class="tablebox fin-grid"><table class="t"><thead><tr><th class="txt">Price item${all ? '' : ' · ' + esc(vName(v))}</th>${ms.map(m => `<th>${esc(m.slice(0, 3))}</th>`).join('')}<th>Year</th></tr></thead><tbody>${rows}</tbody>
+      <tfoot><tr><td class="txt"><b>Total</b></td>${tot.map(x => `<td class="num"><b>${money(x)}</b></td>`).join('')}<td class="num"><b>${money(sum(tot))}</b></td></tr></tfoot></table></div></div>`;
   }
 
   function vClaims() {
@@ -1274,13 +1322,14 @@
     const td = today(), overdue = due && cl.status && !['Paid', 'Not received'].includes(cl.status) && due < td;
     const cards = ms.map((mo, j) => { const c = f.claims[mo] || {}, x = act[j];
       return `<button class="fin-mcard ${mo === sel ? 'on' : ''}" data-fa="claim" data-m="${esc(mo)}"><b>${esc(mo)}</b>${pill(c.status || 'Not received')}<span class="small">${x.claimedTotal ? money(x.certifiedFlag ? x.certTotal : x.claimedTotal) : '–'}</span></button>`; }).join('');
-    const amt = l => (cl.amounts || {})[l] || {};
+    const v = venue(), all = v === 'all', amt = l => (((cl.amounts || {})[v] || {})[l]) || {};
     const rows = FIN_LINES.map(l => {
       if (l.id === 'fee') return `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">Claimed at 100%; certified at ${fm.feePct == null ? 'the Part D percentage once the month is reported' : pc(fm.feePct) + ' (Performance Model)'}</div></td><td class="num">${money(a.claimed.fee)}</td><td class="num">${a.certifiedFlag ? money(a.certified.fee) : '–'}</td><td class="num ${a.certifiedFlag && a.certified.fee < a.claimed.fee ? 'neg' : ''}">${a.certifiedFlag ? money(a.certified.fee - a.claimed.fee) : ''}</td></tr>`;
       if (l.id === 'band') return `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">${i === ms.length - 1 ? 'Net of the <a href="#bands">Bands</a> page' : 'Only in the last month of the year'}</div></td><td class="num">${money(a.claimed.band)}</td><td class="num">${a.certifiedFlag ? money(a.certified.band) : '–'}</td><td></td></tr>`;
+      if (all) return `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">${VENUES.map(x => { const z = (((cl.amounts || {})[x.id] || {})[l.id]) || {}; return `${esc(x.short)} ${money(num(z.claimed) || 0)}`; }).join(' · ')}</div></td><td class="num">${money(a.claimed[l.id])}</td><td class="num">${a.certifiedFlag ? money(a.certified[l.id]) : '–'}</td><td class="num ${a.certifiedFlag && a.certified[l.id] < a.claimed[l.id] ? 'neg' : ''}">${a.certifiedFlag ? money(a.certified[l.id] - a.claimed[l.id]) : ''}</td></tr>`;
       const c = amt(l.id);
-      return `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">${esc(l.note)}</div></td><td><input type="number" step="10" value="${esc(c.claimed ?? '')}" data-f="claims|${sel}|amounts|${l.id}|claimed" aria-label="${esc(l.name)} claimed"></td>
-        <td><input type="number" step="10" value="${esc(c.certified ?? '')}" placeholder="${a.certifiedFlag ? '' : 'as claimed'}" data-f="claims|${sel}|amounts|${l.id}|certified" aria-label="${esc(l.name)} certified"></td><td class="num ${a.certifiedFlag && a.certified[l.id] < a.claimed[l.id] ? 'neg' : ''}">${a.certifiedFlag ? money(a.certified[l.id] - a.claimed[l.id]) : ''}</td></tr>`; }).join('');
+      return `<tr><td class="txt"><b>${esc(l.name)}</b><div class="small muted">${esc(l.note)}</div></td><td><input type="number" step="10" value="${esc(c.claimed ?? '')}" data-f="claims|${sel}|amounts|${v}|${l.id}|claimed" aria-label="${esc(l.name)} claimed"></td>
+        <td><input type="number" step="10" value="${esc(c.certified ?? '')}" placeholder="${a.certifiedFlag ? '' : 'as claimed'}" data-f="claims|${sel}|amounts|${v}|${l.id}|certified" aria-label="${esc(l.name)} certified"></td><td class="num ${a.certifiedFlag && a.certified[l.id] < a.claimed[l.id] ? 'neg' : ''}">${a.certifiedFlag ? money(a.certified[l.id] - a.claimed[l.id]) : ''}</td></tr>`; }).join('');
     const chk = (k, label, ref) => `<label class="fin-chk"><input type="checkbox" data-f="claims|${sel}|checks|${k}" ${(cl.checks || {})[k] ? 'checked' : ''}> ${label} <span class="muted small">${ref}</span></label>`;
     const dateF = (k, label) => `<label class="field">${label}<input type="date" value="${esc(cl[k] || '')}" data-f="claims|${sel}|${k}"></label>`;
     const log = ms.map((mo, j) => { const c = f.claims[mo] || {}, x = act[j], d = dueDate(f, mo), late = d && c.status && !['Paid', 'Not received'].includes(c.status) && d < td;
@@ -1291,14 +1340,14 @@
       [['Receive', 'Choose the month, set the status to Received and enter the date and the claimed amounts (itemised by asset ID, cl. 49.1).'], ['Check the evidence', 'Tick the three items the claim must include (cl. 46.9, 49.1, 49.5) and note the accrual for completed but unclaimed work.'], ['Certify', 'Enter certified amounts where they differ from the claim, set Certified and the date. Leave blank to certify as claimed.'], ['Pay', `Payment is due on the ${f.payDay}th of the month after the claim is received. Set Paid and the date.`]])}
     <div class="fin-months no-print">${cards}</div>
     <div class="grid2 fin-claim">
-      <div class="card"><h2>${esc(sel)} claim ${pill(cl.status || 'Not received')}</h2>
+      <div class="card"><h2>${esc(sel)} claim ${pill(cl.status || 'Not received')}</h2>${all ? '<p class="small muted">All venues: amounts are the venue totals. Pick a venue in the top bar to enter or certify its amounts. Status and dates apply to the whole claim.</p>' : `<p class="small muted">Amounts for <b>${esc(vName(v))}</b>; the fee line is its ${pc(share(f))} share. Status and dates apply to the whole claim.</p>`}
         <div class="fin-form">
           <label class="field">Status<select data-f="claims|${sel}|status">${CLAIM_ST.map(s => `<option ${s === (cl.status || 'Not received') ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
           ${dateF('received', 'Received')}${dateF('certified', 'Certified')}${dateF('paid', 'Paid')}
         </div>
         <p class="small ${overdue ? 'neg' : 'muted'}">Payment due ${due ? fmtD(due) : 'once the claim date is entered'}${overdue ? ' · overdue' : ''}.</p>
         <div class="tablebox"><table class="t"><thead><tr><th class="txt">Price item</th><th>Claimed</th><th>Certified</th><th>Difference</th></tr></thead><tbody>${rows}</tbody>
-          <tfoot><tr><td class="txt"><b>Total excl GST</b></td><td class="num"><b>${money(a.claimedTotal)}</b></td><td class="num"><b>${a.certifiedFlag ? money(a.certTotal) : '–'}</b></td><td class="num"><b>${a.certifiedFlag ? money(a.certTotal - a.claimedTotal) : ''}</b></td></tr>
+          <tfoot><tr><td class="txt"><b>Total excl GST${all ? '' : ', ' + esc(VENUES.find(x => x.id === v).short)}</b></td><td class="num"><b>${money(a.claimedTotal)}</b></td><td class="num"><b>${a.certifiedFlag ? money(a.certTotal) : '–'}</b></td><td class="num"><b>${a.certifiedFlag ? money(a.certTotal - a.claimedTotal) : ''}</b></td></tr>
           <tr><td class="txt small muted">GST 15%</td><td class="num small muted">${money(a.claimedTotal * 0.15)}</td><td class="num small muted">${a.certifiedFlag ? money(a.certTotal * 0.15) : ''}</td><td></td></tr></tfoot></table></div></div>
       <div class="card"><h2>Evidence and accruals</h2>
         ${chk('nc', 'Summary of non-compliances, deductions proposed and relief claimed', 'cl. 46.9')}
@@ -1315,14 +1364,15 @@
 
   function vWorkOrders() {
     const f = fin(), td = today(), ms = months(), flt = S.ui.woFilter || 'open';
-    const list = (f.wos || []).filter(w => flt === 'all' || (flt === 'open' ? !['Declined', 'Claimed'].includes(w.status) : w.status === flt));
-    const tot = st => (f.wos || []).filter(w => st.includes(w.status)).reduce((a, w) => a + (num(w.approved) ?? num(w.quote) ?? 0), 0);
+    const vv = venue(), wosV = (f.wos || []).filter(w => vv === 'all' || (w.venue || 'GMS') === vv);
+    const list = wosV.filter(w => flt === 'all' || (flt === 'open' ? !['Declined', 'Claimed'].includes(w.status) : w.status === flt));
+    const tot = st => wosV.filter(w => st.includes(w.status)).reduce((a, w) => a + (num(w.approved) ?? num(w.quote) ?? 0), 0);
     const turn = w => { const a = workDays(w.requested, w.acked || (w.acked ? '' : td)), q = workDays(w.requested, w.quoted || td);
       const aOk = w.acked ? a <= 1 : a <= 1, qOk = w.quoted ? q <= 3 : (q <= 3 || !['Requested', 'Quoted'].includes(w.status));
       return `<span class="fin-sla ${aOk ? 'ok' : 'late'}" title="Acknowledged within 1 working day (cl. 46.7)">Ack ${w.acked ? a + 'd' : aOk ? 'due' : 'overdue'}</span><span class="fin-sla ${qOk ? 'ok' : 'late'}" title="Quoted within 3 working days (cl. 46.7)">Quote ${w.quoted ? q + 'd' : qOk ? 'due' : 'overdue'}</span>`; };
     const rows = list.map(w => `<tr>
       <td class="txt"><input type="text" value="${esc(w.ref)}" data-f="wos|${w.id}|ref" class="fin-ref" aria-label="Reference"><input type="text" value="${esc(w.title)}" data-f="wos|${w.id}|title" class="fin-title" aria-label="Description" placeholder="Description"><input type="text" value="${esc(w.note || '')}" data-f="wos|${w.id}|note" class="fin-note" placeholder="Notes" aria-label="Notes"></td>
-      <td><select data-f="wos|${w.id}|type">${WO_TYPES.map(t => `<option ${t === w.type ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+      <td><select data-f="wos|${w.id}|type">${WO_TYPES.map(t => `<option ${t === w.type ? 'selected' : ''}>${t}</option>`).join('')}</select><select data-f="wos|${w.id}|venue" aria-label="Venue">${VENUES.map(x => `<option value="${x.id}" ${x.id === (w.venue || 'GMS') ? 'selected' : ''}>${esc(x.short)}</option>`).join('')}</select></td>
       <td class="fin-dates"><label>Requested<input type="date" value="${esc(w.requested || '')}" data-f="wos|${w.id}|requested"></label><label>Acknowledged<input type="date" value="${esc(w.acked || '')}" data-f="wos|${w.id}|acked"></label><label>Quoted<input type="date" value="${esc(w.quoted || '')}" data-f="wos|${w.id}|quoted"></label><div>${turn(w)}</div></td>
       <td><input type="number" step="10" value="${esc(w.quote ?? '')}" data-f="wos|${w.id}|quote" aria-label="Quote"></td>
       <td><input type="number" step="10" value="${esc(w.approved ?? '')}" data-f="wos|${w.id}|approved" aria-label="Approved"></td>
@@ -1332,13 +1382,13 @@
     ${howTo('workorders', 'Log every request for unscheduled work, event-day works, variations and provisional sum releases, from request to claim. Approved and completed work not yet claimed is the commitment used in the forecast.',
       [['Request', 'Add a work order with the request date. The contractor must acknowledge within 1 working day and quote within 3 (cl. 46.7); late steps show red.'], ['Approve', 'Enter the approved amount (it can differ from the quote) and set Approved. No payment beyond the approved scope (cl. 47.1).'], ['Value variations', 'Use Schedule of Rates prices where they apply (cl. 50.1a); otherwise a fair valuation (cl. 50.1b).'], ['Close', 'When the work is claimed, set Claimed and pick the claim month.']])}
     <div class="tiles">
-      <div class="card tile"><div class="label">Awaiting quote</div><div class="big">${(f.wos || []).filter(w => w.status === 'Requested').length}</div></div>
+      <div class="card tile"><div class="label">Awaiting quote</div><div class="big">${wosV.filter(w => w.status === 'Requested').length}</div></div>
       <div class="card tile"><div class="label">Quoted, awaiting approval</div><div class="big">${money(tot(['Quoted']))}</div></div>
       <div class="card tile"><div class="label">Committed</div><div class="big">${money(tot(['Approved', 'Completed']))}</div><div class="small">Approved or completed, not claimed</div></div>
       <div class="card tile"><div class="label">Claimed this year</div><div class="big">${money(tot(['Claimed']))}</div></div>
     </div>
     <div class="card"><div class="fin-bar"><div class="fin-seg no-print">${[['open', 'Open'], ['all', 'All'], ...WO_ST.map(s => [s, s])].map(([k, l]) => `<button class="btn sm ${flt === k ? 'primary' : ''}" data-fa="woFilter" data-v="${k}">${l}</button>`).join('')}</div><button class="btn primary no-print" data-fa="woAdd">Add work order</button></div>
-      ${rows ? `<div class="tablebox"><table class="t fin-wo"><thead><tr><th class="txt">Work order</th><th>Type</th><th>Dates and response</th><th>Quote</th><th>Approved</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No work orders in this view.</p>'}</div>`;
+      ${rows ? `<div class="tablebox"><table class="t fin-wo"><thead><tr><th class="txt">Work order</th><th>Type and venue</th><th>Dates and response</th><th>Quote</th><th>Approved</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No work orders in this view.</p>'}</div>`;
   }
 
   function vRates() {
@@ -1373,10 +1423,10 @@
     const add = (name, rows) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), name);
     add('Summary', [['Price item', 'Annual budget', 'Budget to date', 'Claimed', 'Certified', 'Variance to date', 'Remaining'], ...R.byLine.map(l => [l.name, l.year, l.ytd, l.claimed, l.certified, l.varYtd, l.rest]),
       [], ['Committed (work orders)', R.committed], ['Latest accrual', R.accrual], ['Forecast year end', R.forecast], ['Abatement to date', R.Y.abatement]]);
-    add('Budget', [['Price item', ...ms, 'Year'], ...FIN_LINES.map(l => { const b = R.budget[l.id]; return [l.name, ...b, sum(b)]; })]);
+    add('Budget', [['Venue', 'Price item', ...ms, 'Year'], ...(venue() === 'all' ? VENUES.map(x => x.id) : [venue()]).flatMap(id => FIN_LINES.map(l => { const b = budgetOf(f, l.id, id); return [vName(id), l.name, ...b, sum(b)]; }))]);
     add('Claims', [['Month', 'Status', 'Received', 'Certified', 'Payment due', 'Paid', 'Claimed', 'Certified amount', 'Abatement', 'Accrual', 'Notes'], ...ms.map((mo, i) => { const c = f.claims[mo] || {}; return [mo, c.status || 'Not received', c.received || '', c.certified || '', dueDate(f, mo), c.paid || '', act[i].claimedTotal, act[i].certifiedFlag ? act[i].certTotal : '', act[i].abatement, num(c.accrual) || '', c.note || '']; })]);
-    add('Work orders', [['Ref', 'Description', 'Type', 'Requested', 'Acknowledged', 'Quoted', 'Quote', 'Approved', 'Status', 'Claim month', 'Notes'], ...(f.wos || []).map(w => [w.ref, w.title, w.type, w.requested, w.acked, w.quoted, num(w.quote), num(w.approved), w.status, w.claimed || '', w.note || ''])]);
-    XLSX.writeFile(wb, `Financials ${S.ui.contractor} ${yearObj().name}.xlsx`);
+    add('Work orders', [['Ref', 'Venue', 'Description', 'Type', 'Requested', 'Acknowledged', 'Quoted', 'Quote', 'Approved', 'Status', 'Claim month', 'Notes'], ...R.wos.map(w => [w.ref, vName(w.venue || 'GMS'), w.title, w.type, w.requested, w.acked, w.quoted, num(w.quote), num(w.approved), w.status, w.claimed || '', w.note || ''])]);
+    XLSX.writeFile(wb, `Financials ${venue() === 'all' ? 'All venues' : vName(venue())} ${S.ui.contractor} ${yearObj().name}.xlsx`);
   }
   // Inputs and buttons on the Financials pages
   function finSet(path, val) {
@@ -1386,8 +1436,10 @@
     o[keys[keys.length - 1]] = val;
   }
   document.addEventListener('change', e => {
+    const sp = e.target.closest('[data-split]');
+    if (sp) { const f = fin(); f.feeSplit = f.feeSplit || {}; f.feeSplit[sp.dataset.split] = sp.value === '' ? 0 : +sp.value / 100; save(); route(true); return; }
     const t = e.target.closest('[data-f]'); if (!t) return;
-    if (t.dataset.f.startsWith('budget|')) { const f = fin(), l = t.dataset.f.split('|')[1]; if (!Array.isArray(f.budget[l])) f.budget[l] = budgetOf(f, l); }
+    if (t.dataset.f.startsWith('budget|')) { const f = fin(), [, vid, l] = t.dataset.f.split('|'); f.budget[vid] = f.budget[vid] || {}; if (!Array.isArray(f.budget[vid][l])) f.budget[vid][l] = budgetOf(f, l, vid); }
     const v = t.type === 'checkbox' ? t.checked : t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value;
     finSet(t.dataset.f, v);
     if (t.dataset.f.endsWith('|status') && t.dataset.f.startsWith('claims|') && ['Received', 'Certified', 'Paid'].includes(v)) {
@@ -1398,14 +1450,14 @@
   });
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-fa]'); if (!t) return; e.preventDefault();
-    const f = fin(), ms = months(), a = t.dataset.fa;
+    const f = fin(), ms = months(), a = t.dataset.fa, vb = () => (f.budget[venue()] = f.budget[venue()] || {});
     if (a === 'xlsx') return finXlsx();
     if (a === 'claim') { S.ui.claim = t.dataset.m; save(); route(true); return; }
     if (a === 'spread') { const inp = document.querySelector(`[data-annual="${t.dataset.line}"]`), v = num(inp && inp.value); if (v == null) { toast('Type the annual amount first'); return; }
-      f.budget[t.dataset.line] = ms.map(() => Math.round(v / ms.length)); }
-    if (a === 'fromEvents') { const r = num(f.eventRate); if (!r) { toast('Enter the event rate first'); return; } f.budget.events = ms.map(mo => (yd().events || []).filter(x => x.month === mo).length * r); }
-    if (a === 'feeFromSetup') f.budget.fee = ms.map(() => cfg().settings.monthlyFee || 0);
-    if (a === 'woAdd') { const n = (f.wos || []).length + 1; f.wos.unshift({ id: 'wo' + Date.now(), ref: 'WO-' + String(n).padStart(3, '0'), title: '', type: 'Unscheduled work', requested: today(), acked: '', quoted: '', quote: '', approved: '', status: 'Requested', claimed: '', note: '' }); S.ui.woFilter = 'open'; }
+      vb()[t.dataset.line] = ms.map(() => Math.round(v / ms.length)); }
+    if (a === 'fromEvents') { const r = num(f.eventRate); if (!r) { toast('Enter the event rate first'); return; } vb().events = ms.map(mo => (yd().events || []).filter(x => x.month === mo && (x.venue || 'GMS') === venue()).length * r); }
+    if (a === 'feeFromSetup') vb().fee = ms.map(() => Math.round((cfg().settings.monthlyFee || 0) * share(f)));
+    if (a === 'woAdd') { const n = (f.wos || []).length + 1; f.wos.unshift({ id: 'wo' + Date.now(), ref: 'WO-' + String(n).padStart(3, '0'), title: '', type: 'Unscheduled work', requested: today(), acked: '', quoted: '', quote: '', approved: '', status: 'Requested', claimed: '', note: '', venue: venue() === 'all' ? 'GMS' : venue() }); S.ui.woFilter = 'open'; }
     if (a === 'woDel') { if (!confirm('Delete this work order?')) return; f.wos = f.wos.filter(w => w.id !== t.dataset.id); }
     if (a === 'woFilter') S.ui.woFilter = t.dataset.v;
     save(); route(true);
@@ -1424,14 +1476,15 @@
     const sec = ((window.SCHEDS || {}).contract || { sections: [] }).sections.find(s => s.app === '1'); if (!sec) return [];
     const tbl = sec.subs.flatMap(u => u.b).find(b => b[0] === 't' && /^No/.test(b[1][0][0])); if (!tbl) return [];
     return tbl[1].slice(1).map(r => { const m = String(r[1]).match(/(\d{1,2}) (\w{3}) (\d{4})/); if (!m) return null;
-      const d = new Date(+m[3], MONS.indexOf(m[2]), +m[1]); return { date: isoD(d), ko: r[2], name: r[3], comp: r[4], tier: r[5], note: r[7], src: 'Calendar' }; }).filter(Boolean);
+      const d = new Date(+m[3], MONS.indexOf(m[2]), +m[1]); return { date: isoD(d), ko: r[2], name: r[3], comp: r[4], tier: r[5], note: r[7], src: 'Calendar', venue: 'GMS' }; }).filter(Boolean);
   }
   function eventList() {
-    const logged = (yd().events || []).map(e => ({ date: e.date, name: e.name, tier: e.tier, logged: e, src: 'Logged' }));
-    const byDate = new Map(logged.map(e => [e.date, e]));
-    calendarRows().forEach(c => { const l = byDate.get(c.date); if (l) Object.assign(l, { ko: c.ko, comp: c.comp, note: c.note, calName: c.name }); else byDate.set(c.date, c); });
+    const v = venue(), logged = (ydv().events || []).filter(e => e.date).map(e => ({ date: e.date, name: e.name, tier: e.tier, logged: e, src: 'Logged', venue: e.venue || 'GMS' }));
+    const key = e => e.venue + '|' + e.date, byDate = new Map(logged.map(e => [key(e), e]));
+    calendarRows().filter(c => v === 'all' || c.venue === v).forEach(c => { const l = byDate.get(key(c)); if (l) Object.assign(l, { ko: c.ko, comp: c.comp, note: c.note, calName: c.name }); else byDate.set(key(c), c); });
     const all = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-    all.forEach((e, i) => { const prev = all[i - 1]; e.gap = prev ? daysBetween(prev.date, e.date) : null;
+    const lastAt = {};  // turnaround is measured at the same stadium
+    all.forEach(e => { const prev = lastAt[e.venue]; lastAt[e.venue] = e; e.gap = prev ? daysBetween(prev.date, e.date) : null;
       e.turn = e.gap == null ? 'Standard' : e.gap === 0 ? 'Double header' : e.gap === 1 ? 'Back-to-back' : e.gap <= 3 ? 'Quick turnaround' : 'Standard'; });
     return all;
   }
@@ -1451,10 +1504,12 @@
       { id: 'band-review', date: D(y2, 6, 30), title: 'Annual review and band reconciliation', ref: 'Schedule 3, Part E', who: 'Principal and Supplier' }];
   }
   function vHome() {
-    const td = today(), d = yd(), c = cfg(), ms = months(), Y = C.year(c, d, ms), evs = eventList(), prog = d.prog || (d.prog = {});
+    const td = today(), d = yd(), c = cfg(), ms = months(), Y = C.year(c, ydv(), ms), evs = eventList(), prog = d.prog || (d.prog = {});
+    const vv = venue(), allV = vv === 'all', vlist = allV ? VENUES : VENUES.filter(x => x.id === vv);
+    Object.keys(prog).forEach(k => { const p = k.split('|'); if (p.length === 2) { prog[p[0] + '|GMS|' + p[1]] = prog[k]; delete prog[k]; } });  // older keys belong to Mt Smart
     if (!d.progSeeded && !S.sampleCleared && window.SAMPLE && S.ui.contractor === SAMPLE.contractor) {  // sample progress for the demonstration contractor
       const ms0 = months(); Object.assign(prog, { 'reno-prog': isoD(new Date(+ms0[0].split('-')[1], 6, 28)), 'irr-report': isoD(new Date(+ms0[0].split('-')[1], 7, 29)), 'garden-irr': isoD(new Date(+ms0[0].split('-')[1], 8, 10)) });
-      prog['gard|' + ms0[1]] = prog['reno-prog']; prog['hard|' + ms0[2]] = prog['garden-irr']; d.progSeeded = true; save(); }
+      prog['gard|GMS|' + ms0[1]] = prog['reno-prog']; prog['hard|GMS|' + ms0[2]] = prog['garden-irr']; prog['gard|NHS|' + ms0[1]] = prog['reno-prog']; d.progSeeded = true; save(); }
     const R = finCalc();
     const past = evs.filter(e => e.date < td), next = evs.filter(e => e.date >= td);
     const evScore = ev => { const v = M.kpis.map(k => C.eventScore(c, ev, k.id)).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
@@ -1467,7 +1522,8 @@
     const kd = keyDates(), kdDue = kd.filter(k => !prog[k.id] && k.date < td), kdSoon = kd.filter(k => !prog[k.id] && k.date >= td && daysBetween(td, k.date) <= 45);
     const woDone = (R.f.wos || []).filter(w => ['Completed', 'Claimed'].includes(w.status));
     const progMonths = [['Renovations', reno, 'reno'], ['Garden programme', gard, 'gard'], ['Hard surface cleans', hard, 'hard']];
-    const doneCount = (key, list) => list.filter(mo => prog[key + '|' + mo]).length;
+    const doneCount = (key, list) => vlist.reduce((a, x) => a + list.filter(mo => prog[key + '|' + x.id + '|' + mo]).length, 0);
+    const dueCount = list => vlist.length * list.filter(mo => monthEnd(mo) < new Date(td + 'T00:00')).length;
     // Alerts
     const notes = [];
     if (notLogged.length) notes.push(['bad', `${notLogged.length} past event${notLogged.length > 1 ? 's have' : ' has'} no readiness scorecard: ${notLogged.slice(0, 4).map(e => dayName(e.date) + ' ' + (e.calName || e.name)).join('; ')}.`]);
@@ -1476,6 +1532,7 @@
     if (tight.length) notes.push(['warn', `${tight.length} upcoming event${tight.length > 1 ? 's are' : ' is a'} quick turnaround${tight.length > 1 ? 's' : ''} or back-to-back; changeover plans are due 10 working days before (Schedule 3, Appendix 1).`]);
     if (kdSoon.length) notes.push(['info', `Due in the next 45 days: ${kdSoon.map(k => `${k.title} (${fmtD(k.date)})`).join('; ')}.`]);
     if (R.overdue.length) notes.push(['bad', `${R.overdue.length} claim${R.overdue.length > 1 ? 's' : ''} past the payment date (Financials).`]);
+    if (allV) VENUES.forEach(x => { if (!evs.some(e => e.venue === x.id)) notes.push(['info', `${x.name} has no events in the calendar or on the Events page yet: add them on the Events page with this venue selected.`]); });
     if (Y.months.some(m => m.rectification)) notes.push(['bad', `A rectification plan is required for ${Y.months.filter(m => m.rectification).map(m => m.month).join(', ')} (Performance Model).`]);
     // Year timeline
     const cols = ms.map(mo => `<div class="ct-h ${mo === moOfDate(td) ? 'now' : ''}">${esc(mo.slice(0, 3))}</div>`).join('');
@@ -1483,27 +1540,27 @@
     const kdIn = mo => kd.filter(k => moOfDate(k.date) === mo);
     const trow = (label, cell) => `<div class="ct-l">${label}</div>${ms.map((mo, i) => `<div class="ct-c ${mo === moOfDate(td) ? 'now' : ''}">${cell(mo, i)}</div>`).join('')}`;
     const timeline = `<div class="ct-grid"><div></div>${cols}
-      ${trow('Events', mo => evIn(mo).map(e => `<i class="ct-ev t-${esc(String(e.tier || 'B')[0])} ${e.date < td ? (e.logged ? (fails(e.logged) ? 'fail' : 'ok') : 'miss') : 'up'}" title="${esc(dayName(e.date) + ' · ' + (e.calName || e.name) + ' · Tier ' + (e.tier || ''))}"></i>`).join(''))}
-      ${progMonths.map(([l, list, key]) => trow(l, mo => list.includes(mo) ? `<button class="ct-win ${key} ${prog[key + '|' + mo] ? 'done' : ''}" data-hprog="${key}|${esc(mo)}" title="${esc(l)}, ${esc(mo)}: click to mark ${prog[key + '|' + mo] ? 'not done' : 'done'}">${prog[key + '|' + mo] ? '✓' : ''}</button>` : '')).join('')}
+      ${trow('Events', mo => evIn(mo).map(e => `<i class="ct-ev t-${esc(String(e.tier || 'B')[0])} ${e.date < td ? (e.logged ? (fails(e.logged) ? 'fail' : 'ok') : 'miss') : 'up'}" title="${esc(dayName(e.date) + ' · ' + (e.calName || e.name) + ' · ' + vName(e.venue) + ' · Tier ' + (e.tier || ''))}"></i>`).join(''))}
+      ${progMonths.map(([l, list, key]) => vlist.map(x => trow(`${esc(l)}${allV ? `<span class="ct-v">${esc(x.short)}</span>` : ''}`, mo => { const pk = key + '|' + x.id + '|' + mo; return list.includes(mo) ? `<button class="ct-win ${key} ${prog[pk] ? 'done' : ''}" data-hprog="${esc(pk)}" title="${esc(l)}, ${esc(x.short)}, ${esc(mo)}: click to mark ${prog[pk] ? 'not done' : 'done'}">${prog[pk] ? '✓' : ''}</button>` : ''; })).join('')).join('')}
       ${trow('Key dates', mo => kdIn(mo).map(k => `<i class="ct-kd ${prog[k.id] ? 'done' : k.date < td ? 'late' : ''}" title="${esc(fmtD(k.date) + ' · ' + k.title)}">◆</i>`).join(''))}
       ${trow('Score', mo => { const m = Y.months.find(x => x.month === mo); return m && m.overall != null ? `<span class="ct-sc ${m.below ? 'bad' : ''}">${m.overall.toFixed(0)}</span>` : ''; })}
     </div>`;
     const evRow = (e, up) => { const L = e.logged, sc = L ? evScore(L) : null, f = L ? fails(L) : 0, days = daysBetween(td, e.date);
       const confirm = addWorkDays(e.date, -10);
       return `<tr><td class="txt"><b>${esc(dayName(e.date))}</b>${e.ko && !/TBC/.test(e.ko) ? ` <span class="muted small">${esc(e.ko)}</span>` : ''}${up ? `<div class="small muted">in ${days} day${days === 1 ? '' : 's'}</div>` : ''}</td>
-        <td class="txt">${esc(e.calName || e.name)}${e.comp ? `<div class="small muted">${esc(e.comp)}${e.note ? ' · ' + esc(e.note) : ''}</div>` : ''}</td><td>${esc(e.tier || '')}</td>
+        <td class="txt">${esc(e.calName || e.name)}${allV ? `<span class="ct-vb v-${esc(e.venue)}">${esc((VENUES.find(x => x.id === e.venue) || {}).short || e.venue)}</span>` : ''}${e.comp ? `<div class="small muted">${esc(e.comp)}${e.note ? ' · ' + esc(e.note) : ''}</div>` : ''}</td><td>${esc(e.tier || '')}</td>
         <td><span class="ct-turn ${e.turn === 'Standard' ? '' : 'tight'}">${esc(e.turn)}</span>${e.gap != null ? `<div class="small muted">${e.gap} day gap</div>` : ''}</td>
         ${up ? `<td>${fmtD(confirm)}<div class="small muted">${confirm < td ? 'confirm now' : 'confirm details' + (e.turn !== 'Standard' ? ' and changeover plan' : '')}</div></td><td>${reno.includes(moOfDate(e.date)) ? '<span class="ct-turn tight">Renovation window</span>' : ''}</td>`
              : `<td>${L ? (sc == null ? '–' : `<b class="${f ? 'neg' : ''}">${sc.toFixed(0)}</b>`) : '<span class="neg small">No scorecard</span>'}</td><td>${L ? (f ? `<span class="neg">${f} failure${f > 1 ? 's' : ''}</span>` : '<span class="ok-t">All passed</span>') + (L.firstAfterRenovation ? '<div class="small muted">First after renovation</div>' : '') : ''}</td><td>${L ? `<a href="#events" class="small" data-goevent="${esc(L.id)}">Scorecard</a>` : '<a href="#events" class="small">Log it</a>'}</td>`}</tr>`; };
     return `
-    <div class="fin-head"><div><div class="label">Contract dashboard · ${esc(S.ui.contractor)} · ${esc(yearObj().name)}</div><h1>Auckland Stadiums Maintenance</h1><p class="muted">Work completed, events, programme windows and key dates for the contract year, as at ${fmtD(td)}.</p></div></div>
+    <div class="fin-head"><div><div class="label">Contract dashboard · ${esc(S.ui.contractor)} · ${esc(yearObj().name)}</div><h1>${allV ? 'Auckland Stadiums Maintenance' : esc(vName(vv))}</h1><p class="muted">Work completed, events, programme windows and key dates for the contract year, as at ${fmtD(td)}.</p></div></div>
     ${howTo('home', 'The contract at a glance. It brings together the Performance Model, the event calendar (Schedule 3, Appendix 1), the seasonal programme in the Monthly Weights, the annual submissions in the Technical Specification and the Financials.',
       [['Read the alerts', 'Needs attention lists anything late or coming up: missing event scorecards, overdue submissions, events in a renovation window, tight turnarounds and claims.'], ['Use the year plan', 'Each row is a month. Dots are events (green passed, red with failures, grey upcoming, hollow red no scorecard). Click a renovation, garden or hard surface block to mark that work done.'], ['Tick off key dates', 'Mark each annual submission received; overdue ones turn red.'], ['Drill in', 'Open an event’s scorecard, or go to the Dashboard and Financials for detail.']])}
     <div class="tiles">
       <div class="card tile"><div class="label">Events delivered</div><div class="big">${delivered.length}</div><div class="small">${delivered.length ? `${evPass} with every standard passed (${pc(evPass / delivered.length)})` : 'None logged yet'}${notLogged.length ? ` · ${notLogged.length} not logged` : ''}</div></div>
       <div class="card tile"><div class="label">Upcoming events</div><div class="big">${next.length}</div><div class="small">${next.length ? `Next: ${esc(dayName(next[0].date))}, ${esc(next[0].calName || next[0].name)}` : 'None in the calendar'}</div></div>
-      <div class="card tile ${Y.average != null && Y.average < c.settings.passThreshold ? 'bad' : 'good'}"><div class="label">Performance score, year to date</div><div class="big">${Y.average == null ? '–' : Y.average.toFixed(1)}</div><div class="small">${Y.reported} month${Y.reported === 1 ? '' : 's'} reported · <a href="#dashboard">Dashboard</a></div></div>
-      <div class="card tile"><div class="label">Programme work done</div><div class="big">${progMonths.reduce((a, [, l, k]) => a + doneCount(k, l.filter(mo => monthEnd(mo) < new Date(td + 'T00:00') || prog[k + '|' + mo])), 0)} of ${progMonths.reduce((a, [, l]) => a + l.filter(mo => monthEnd(mo) < new Date(td + 'T00:00')).length, 0)}</div><div class="small">Renovations, garden programme and hard surface cleans due so far</div></div>
+      <div class="card tile ${Y.average != null && Y.average < c.settings.passThreshold ? 'bad' : 'good'}"><div class="label">Performance score, year to date</div><div class="big">${Y.average == null ? '–' : Y.average.toFixed(1)}</div><div class="small">${allV ? '' : 'This venue’s events and deductions · '}${Y.reported} month${Y.reported === 1 ? '' : 's'} reported · <a href="#dashboard">Dashboard</a></div></div>
+      <div class="card tile"><div class="label">Programme work done</div><div class="big">${progMonths.reduce((a, [, l, k]) => a + doneCount(k, l.filter(mo => monthEnd(mo) < new Date(td + 'T00:00'))), 0)} of ${progMonths.reduce((a, [, l]) => a + dueCount(l), 0)}</div><div class="small">Renovations, garden programme and hard surface cleans due so far</div></div>
       <div class="card tile"><div class="label">Work orders completed</div><div class="big">${woDone.length}</div><div class="small">${money(woDone.reduce((a, w) => a + (num(w.approved) ?? num(w.quote) ?? 0), 0))} · <a href="#workorders">Work orders</a></div></div>
       <div class="card tile"><div class="label">Certified to date</div><div class="big">${money(R.certYtd)}</div><div class="small">Forecast ${money(R.forecast)} of ${money(R.budYear)} budget · <a href="#finance">Financials</a></div></div>
     </div>
@@ -1528,6 +1585,18 @@
     const t = e.target.closest('[data-hprog]'); if (!t) return; e.preventDefault();
     const p = yd().prog || (yd().prog = {}); if (p[t.dataset.hprog]) delete p[t.dataset.hprog]; else p[t.dataset.hprog] = today(); save(); route(true);
   });
+
+  // Dashboard, All venues: results venue by venue (the contract score uses all venues together)
+  function venueSplit() {
+    const c = cfg(), d = yd(), ms = months(), Yall = C.year(c, d, ms);
+    const rows = VENUES.map(v => { const dv = { ...d, events: (d.events || []).filter(x => vOf(x) === v.id), deductions: (d.deductions || []).filter(x => vOf(x) === v.id) };
+      const Y = C.year(c, dv, ms), fails = dv.events.reduce((a, e) => a + Object.values(e.results || {}).filter(r => r && r.r === 'fail').length, 0);
+      const pts = dv.deductions.filter(x => x.confirmed).reduce((a, x) => a + (Number(x.count) || 0) * C.points(c, x.ref), 0);
+      return `<tr><td class="txt"><b>${esc(v.name)}</b></td><td class="num">${dv.events.length}</td><td class="num">${fails}</td><td class="num">${pts}</td><td class="num">${Y.average == null || !dv.events.length && !dv.deductions.length ? '–' : Y.average.toFixed(1)}</td><td><button class="linkbtn" data-govenue="${v.id}">View</button></td></tr>`; }).join('');
+    return `<div class="card"><h2>Results by venue</h2><p class="small muted">The contract score (${Yall.average == null ? '–' : Yall.average.toFixed(1)} year to date) and the fee use all venues together. The venue score is what the score would be on that venue’s events and deductions alone.</p>
+      <div class="tablebox"><table class="t"><thead><tr><th class="txt">Venue</th><th>Events</th><th>Event failures</th><th>Deduction points</th><th>Venue score, year to date</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-govenue]'); if (!b) return; S.ui.venue = b.dataset.govenue; save(); route(); window.scrollTo({ top: 0 }); });
 
   /* ---------- drop-down menus in the top bar (Performance Model, Specifications) ---------- */
   function menuToggle(m, open) {
@@ -1556,7 +1625,9 @@
     const y = window.scrollY; destroyCharts(); renderCtx();
     const note = modelNotice ? `<div class="card small" role="status"><div class="label">Model updated</div><p>${esc(modelNotice)}</p></div>` : '';
     modelNotice = '';
-    $('#app').innerHTML = `<section class="view">${note}${views[name]()}</section>`;
+    const pmView = ['dashboard', 'events', 'deductions', 'overview'].includes(name);
+    const vnote = pmView && venue() !== 'all' ? `<div class="card venue-note small" role="status"><b>${esc(vName(venue()))} only.</b> Scores and results on this page use this venue’s events and deductions. The contract score, fee and abatement use all three venues: choose <b>All venues</b> in the top bar.</div>` : '';
+    $('#app').innerHTML = `<section class="view">${note}${vnote}${views[name]()}${name === 'dashboard' && venue() === 'all' ? venueSplit() : ''}</section>`;
     if (name === 'dashboard') charts = drawCharts();
     if (name !== 'help') lastView = name;
     if (keepScroll) window.scrollTo(0, y);
@@ -1588,10 +1659,10 @@
     if (act === 'helpOpenAll' || act === 'helpCloseAll') { document.querySelectorAll('details.help-sec').forEach(d => d.open = act === 'helpOpenAll'); return; }
     if (act === 'print') { const ds = [...document.querySelectorAll('details.help-sec')], was = ds.map(d => d.open); ds.forEach(d => d.open = true); window.print(); ds.forEach((d, i) => d.open = was[i]); }
     if (act === 'pdf') savePdf(t);
-    if (act === 'addEvent') { const ev = { id: uid('e'), date: '', month: '', name: '', tier: 'B', firstAfterRenovation: false, results: {} }; (d.events = d.events || []).push(ev); S.ui.event = ev.id; dirty(); save(); route(); toScorecard(); toast('Event added: enter its date and name'); }
+    if (act === 'addEvent') { const ev = { id: uid('e'), date: '', month: '', name: '', tier: 'B', firstAfterRenovation: false, results: {}, venue: venue() === 'all' ? 'GMS' : venue() }; (d.events = d.events || []).push(ev); S.ui.event = ev.id; dirty(); save(); route(); toScorecard(); toast('Event added: enter its date and name'); }
     if (act === 'delEvent' && confirm('Delete this event and its scorecard?')) { d.events = d.events.filter(x => x.id !== S.ui.event); S.ui.event = null; save(); route(); }
     if (act === 'allPass') { const ev = curEvent(); M.standards.filter(s => s.event && (s.kpi !== 'KPI-V' || ev.firstAfterRenovation)).forEach(s => { if (!ev.results[s.ref]) ev.results[s.ref] = { r: 'pass', note: '' }; }); dirty(); save(); route(true); }
-    if (act === 'addDed') { (d.deductions = d.deductions || []).push({ id: uid('d'), month: S.ui.month, ref: M.standards.find(s => s.cat).ref, count: 1, confirmed: false, note: '' }); dirty(); save(); route(true); }
+    if (act === 'addDed') { (d.deductions = d.deductions || []).push({ id: uid('d'), month: S.ui.month, ref: M.standards.find(s => s.cat).ref, count: 1, confirmed: false, note: '', venue: venue() === 'all' ? 'GMS' : venue() }); dirty(); save(); route(true); }
     if (act === 'delDed') { const id = t.closest('[data-did]').dataset.did; d.deductions = d.deductions.filter(x => x.id !== id); save(); route(true); }
     if (act === 'sendQ') sendQuestion(t);
     if (act === 'docClearHl') { docSt(t.dataset.doc).hl = ''; save(); route(true); return; }
@@ -1628,9 +1699,11 @@
     else if (t.id === 'monthSel') { S.ui.month = t.value; save(); route(); }
     else if (t.matches('[data-ev="date"]')) { const ev = curEvent(); ev.date = t.value; ev.month = monthOf(t.value); dirty(); save(); route(true); }
     else if (t.matches('[data-ev="tier"]')) { curEvent().tier = t.value; save(); }
+    else if (t.matches('[data-ev="venue"]')) { curEvent().venue = t.value; save(); route(true); }
+    else if (t.id === 'venueSel') { S.ui.venue = t.value; S.ui.event = null; save(); route(); }
     else if (t.matches('[data-ev="firstAfterRenovation"]')) { curEvent().firstAfterRenovation = t.checked; dirty(); save(); route(true); }
     else if (t.matches('[data-d]') && t.dataset.d !== 'note') { const x = d.deductions.find(x => x.id === t.closest('[data-did]').dataset.did);
-      if (t.dataset.d === 'confirmed') x.confirmed = t.checked; else if (t.dataset.d === 'count') x.count = num(t.value); else x.ref = t.value; dirty(); save(); route(true); }
+      if (t.dataset.d === 'confirmed') x.confirmed = t.checked; else if (t.dataset.d === 'count') x.count = num(t.value); else if (t.dataset.d === 'venue') x.venue = t.value; else x.ref = t.value; dirty(); save(); route(true); }
     else if (t.matches('[data-na]')) { d.notAssessed = d.notAssessed || {}; const mo = (d.notAssessed[S.ui.month] = d.notAssessed[S.ui.month] || {});
       if (t.checked) mo[t.dataset.na] = ''; else delete mo[t.dataset.na]; dirty(); save(); route(true); }
     else if (t.matches('[data-band]')) { d.bands = d.bands || {}; const b = (d.bands[t.dataset.band] = d.bands[t.dataset.band] || {});

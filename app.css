@@ -639,3 +639,14 @@ details.sp-tg[open] > summary::before { content: "▾"; }
 .ct-kdl label > span { display: flex; flex-direction: column; gap: 2px; }
 .ct-kdl li.done b { text-decoration: line-through; color: var(--muted); } .ct-kdl li.late .small { color: var(--bad); }
 @media (max-width: 860px) { .ct-grid { grid-template-columns: 96px repeat(12, minmax(26px, 1fr)); font-size: .8rem; } .ct-l { padding: 6px; font-size: .74rem; } }
+
+/* ---------- Venues ---------- */
+#venueSel { font-weight: 600; }
+.venue-note { border-left: 4px solid var(--accent); background: var(--accent-soft); margin-bottom: 14px; }
+.ct-vb { display: inline-block; margin-left: 6px; font-size: .68rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; vertical-align: 1px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.ct-vb.v-GMS { background: #d9ecea; color: #1c6a64; } .ct-vb.v-NHS { background: #e3e4f4; color: #3b4590; } .ct-vb.v-WSS { background: #f3e6d6; color: #7a4d14; }
+.ct-v { display: block; font-weight: 400; font-size: .72rem; color: var(--muted); }
+.fin-split { display: flex; gap: 10px; margin: 6px 0 4px; } .fin-split input { max-width: 90px; }
+.fin-allnote { border-left: 4px solid var(--accent); background: var(--accent-soft); margin-bottom: 14px; }
+.ded-venue { display: block; margin-top: 4px; font-size: .8rem; }
+.fin-wo select { display: block; }

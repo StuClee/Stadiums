@@ -825,13 +825,13 @@
         <p>For each band line, enter the tendered lump sum, minimum and maximum quantities, the rate above the maximum and the credit below the minimum, then the quantity logged for the year and the units above the maximum that TAU caused.</p>
         <ul><li>Units above the maximum are paid only where TAU caused them (the lesser of the two).</li>
         <li>Units below the minimum earn the Principal a credit, reduced to ${pc(st.creditShare)} when <b>All met</b> is ticked.</li></ul>` },
-      { id: 'spec', title: 'Tech spec tab (the Technical Specification)', body: `
-        <p>The Tech spec tab holds the full Stadiums Maintenance Technical Specification (Schedule 2, ${esc((window.SPEC || {}).date || '')}), word for word from the Word document, laid out like the design-led edition.</p>
-        <ul><li><b>Search:</b> type a standard (M1.4), a clause number (8.3) or words (Captain's Run). Every clause containing all the words is listed, best match first. Click one to open it with the words highlighted; Back to results returns to the list.</li>
-        <li><b>Browse:</b> pick a section from the contents. The clause bar jumps within the section; the buttons at the bottom turn to the previous or next section.</li>
-        <li><b>Standards:</b> each performance standard shows its target, where it applies, how it is measured and by whom. See in the Model register opens the same standard in the Model tab. In the Model tab, Read in spec and the TS section links go the other way.</li>
-        <li><b>Appendices</b> A to D are drawings and schedules, so open them in the Word specification or the design-led PDF.</li></ul>
-        <p class="muted small">When the Word specification changes, regenerate the tab: <code>python make_ts.py "&lt;spec&gt;.docx" ts.json</code> then <code>python make_spec_js.py ts.json spec.js</code>, and upload spec.js.</p>` },
+      { id: 'spec', title: 'Specifications menu (Schedules 1, 2 and 3)', body: `
+        <p>The Specifications menu holds the three contract schedules, word for word from the Word documents and laid out like the design-led editions: the General Specification (Schedule 1), the Technical Specification (Schedule 2, ${esc((window.SPEC || {}).date || '')}) and the Contract Specific Specification (Schedule 3, including the Contract Performance Model).</p>
+        <ul><li><b>Search:</b> type a clause number (16.3), a standard (M1.4) or words (no surprises). Every clause containing all the words is listed, best match first, and the other two schedules show how many matches they have. Click a result to open it with the words highlighted; Back to results returns to the list.</li>
+        <li><b>Browse:</b> pick a section from the contents. The Technical Specification is grouped into Sports Turf, Gardens, Hard Surfaces, Events and Capital Works; the Contract Specific Specification by its parts. The buttons at the bottom turn to the previous or next section.</li>
+        <li><b>Links:</b> every “Schedule 1, 2 or 3” reference and every standard number (such as O1.8) in the text is a link. In the Technical Specification each standard links to the Model register, and in the Model tab, Read in spec and the TS section links go the other way.</li>
+        <li><b>Appendices:</b> drawings and schedules not in the Word text (Technical Specification Appendices A to D) are in the Word documents and the design-led PDFs.</li></ul>
+        <p class="muted small">When a Word document changes, regenerate: <code>python make_ts.py "&lt;Schedule 2&gt;.docx" ts.json</code> then <code>python make_spec_js.py ts.json spec.js</code>; and <code>python make_sched_js.py "&lt;Schedule 1&gt;.docx" "&lt;Schedule 3&gt;.docx" sched.js</code>. Upload spec.js or sched.js.</p>` },
       { id: 'model', title: 'Model and Model overview tabs', body: `
         <p><b>Model</b> lists the KPIs, scoring categories, score to fee table, escalation ladder and all ${M.standards.length} performance standards with their targets and how they are measured. Use the filter and search to find a standard.</p>
         <p><b>Model overview</b> explains the model in pictures: how a month is scored, the weightings and the escalation steps. It is useful for briefing new staff.</p>` },
@@ -896,79 +896,103 @@
     } finally { btn.disabled = false; }
   }
 
-  /* ---------- technical spec: magazine-style reader with search (spec.js, built from the Word spec) ---------- */
-  const SP = window.SPEC || { sections: [] };
-  const secId = s => s.n || s.app;
-  const secLabel = s => s.n ? 'Section ' + s.n : 'Appendix ' + s.app;
-  const secKpis = s => s.n ? M.kpis.filter(k => String(k.ts).split(/,\s*/).includes(s.n)) : [];
-  const specFind = id => SP.sections.find(s => secId(s) === id);
-  // Spec groups: sports turf (1 to 13 and Appendices A to D), then the four precinct sections
-  const SPEC_GROUPS = [
-    { id: 'turf', name: 'Sports Turf', note: 'Sections 1 to 13 and Appendices A to D', has: s => (s.n && +s.n <= 13) || !!s.app },
-    { id: 'gardens', name: 'Gardens', note: 'Section 14', has: s => s.n === '14' },
-    { id: 'hard', name: 'Hard Surfaces', note: 'Section 15', has: s => s.n === '15' },
-    { id: 'events', name: 'Events', note: 'Section 16', has: s => s.n === '16' },
-    { id: 'capital', name: 'Capital Works', note: 'Section 17', has: s => s.n === '17' }];
-  const groupOf = s => SPEC_GROUPS.find(g => g.has(s)) || SPEC_GROUPS[0];
-  const groupKpis = g => [...new Set(SP.sections.filter(g.has).flatMap(s => secKpis(s).map(k => k.id)))];
-  const SPEC_ORDER = SPEC_GROUPS.flatMap(g => SP.sections.filter(g.has).sort((x, y) => (x.app ? 1 : 0) - (y.app ? 1 : 0)));
-  // KPI note for a group header: weight if the KPI is only fed by this group, otherwise which sections share it
-  function groupKpiNote(g) {
-    const ids = groupKpis(g); if (!ids.length) return '';
-    if (ids.length > 1) return `${ids.length} KPIs`;
-    const id = ids[0], others = String(KPI[id].ts).split(/,\s*/).filter(n => !g.has({ n }));
-    return others.length ? `feeds ${id} with Section${others.length > 1 ? 's' : ''} ${others.join(' and ')}` : `${id}, ${pc(C.avgWeight(cfg(), id))} avg weight`;
-  }
+  /* ---------- contract documents: magazine-style readers with search
+     Schedule 1 General Specification and Schedule 3 Contract Specific Specification (sched.js),
+     Schedule 2 Technical Specification (spec.js); all built from the Word files ---------- */
+  const SP = window.SPEC || { sections: [] }, SCH = window.SCHEDS || {};
+  const STD = Object.fromEntries(M.standards.map(s => [s.ref, s]));
+  const specKpis = s => s.n ? M.kpis.filter(k => String(k.ts).split(/,\s*/).includes(s.n)) : [];
+  const partGroups = data => [...new Set((data.sections || []).map(s => s.part))].map((p, i) => ({ id: 'p' + i, name: p || 'Sections', note: '', has: s => s.part === p }));
+  const DOCS = {
+    general: { id: 'general', data: SCH.general || { sections: [] }, sched: 'Schedule 1', name: 'General Specification', short: 'General spec',
+      intro: 'The general requirements for the contract: relationship, personnel, communication, reporting, site rules, waste, records and completion.', groups: null },
+    spec: { id: 'spec', data: SP, sched: 'Schedule 2', name: 'Technical Specification', short: 'Technical spec',
+      intro: 'The outcome, performance standards, measurement method and KPI link for each service area.',
+      groups: [
+        { id: 'turf', name: 'Sports Turf', note: 'Sections 1 to 13 and Appendices A to D', has: s => (s.n && +s.n <= 13) || !!s.app },
+        { id: 'gardens', name: 'Gardens', note: 'Section 14', has: s => s.n === '14' },
+        { id: 'hard', name: 'Hard Surfaces', note: 'Section 15', has: s => s.n === '15' },
+        { id: 'events', name: 'Events', note: 'Section 16', has: s => s.n === '16' },
+        { id: 'capital', name: 'Capital Works', note: 'Section 17', has: s => s.n === '17' }] },
+    contract: { id: 'contract', data: SCH.contract || { sections: [] }, sched: 'Schedule 3', name: 'Contract Specific Specification', short: 'Contract specific spec',
+      intro: 'The services, health and safety, environment, management plans, work management, price and payment, the Contract Performance Model, auditing and term.', groups: null }
+  };
+  DOCS.contract.groups = partGroups(DOCS.contract.data);
+  Object.values(DOCS).forEach(doc => {
+    doc.secs = doc.data.sections || [];
+    doc.groups = doc.groups || [{ id: 'all', name: doc.name, note: `Sections 1 to ${doc.secs.filter(s => s.n).length}`, has: () => true }];
+    doc.order = doc.groups.flatMap(g => doc.secs.filter(g.has).sort((x, y) => (x.app ? 1 : 0) - (y.app ? 1 : 0)));
+    doc.secs.forEach((s, i) => { s.key = s.n || 'A' + s.app; s.i = i; });
+    const subText = u => ((u.n || '') + ' ' + (u.auto ? '' : u.t) + ' ' + u.b.map(b => b[0] === 't' ? b[1].map(r => r.join(' ')).join(' ') : b[0] === 'c' ? b[1] + ' ' + b[2] : b[1]).join(' ')).replace(/\s+/g, ' ');
+    doc.idx = doc.secs.flatMap(s => s.subs.map((u, j) => { const text = subText(u); return { s, u, j, text, low: text.toLowerCase() }; }));
+  });
+  const docSt = id => { S.ui.docs = S.ui.docs || {}; return (S.ui.docs[id] = S.ui.docs[id] || { sec: '', q: '', hl: '' }); };
+  const groupOf = (doc, s) => doc.groups.find(g => g.has(s)) || doc.groups[0];
+  const secLabel = (doc, s) => s.n ? 'Section ' + s.n : 'Appendix ' + s.app;
+  const secNum = s => s.n || s.app;
+  const findSec = (doc, key) => key ? (doc.secs.find(s => s.key === key) || doc.secs.find(s => s.n === key || s.app === key)) : null;
+  const subId = (doc, s, j) => `${doc.id}-${s.i}-${j}`;
   const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const specWords = q => (q || '').toLowerCase().split(/\s+/).filter(w => w.length > 1);
-  // Escape, then mark the search words
+  const qWords = q => (q || '').toLowerCase().split(/\s+/).filter(w => w.length > 1);
   function hl(text, ws) {
     let h = esc(text);
     if (ws && ws.length) h = h.replace(new RegExp('(' + ws.map(w => reEsc(esc(w))).join('|') + ')', 'gi'), '<mark>$1</mark>');
     return h;
   }
-  const cellHtml = (t, ws) => {
+  // Links between the schedules, and standard numbers to the Technical Specification
+  const XREF = /(Schedule\s*1\s*[-–]\s*General Specification|Schedule\s*2\s*[-–]\s*Technical Specification(?:,\s*(?:Section|Appendix)\s+[0-9A-D]+)?|Schedule\s*3\s*[-–]\s*Contract[- ]Specific Specification|\b(?:GD|HS|[MLIGNRTPVOCU])\d{1,2}\.\d{1,2}\b)/g;
+  function rich(text, ws, docId) {
+    const parts = String(text || '').split(XREF);
+    return parts.map((p, i) => {
+      if (i % 2 === 0) return hl(p, ws);
+      let m;
+      if (/^Schedule\s*1/.test(p)) return docId === 'general' ? hl(p, ws) : `<a href="#general" data-docgo="general|">${hl(p, ws)}</a>`;
+      if (/^Schedule\s*3/.test(p)) return docId === 'contract' ? hl(p, ws) : `<a href="#contract" data-docgo="contract|">${hl(p, ws)}</a>`;
+      if ((m = p.match(/^Schedule\s*2.*?(?:Section|Appendix)\s+([0-9A-D]+)$/))) return `<a href="#spec" data-docgo="spec|${esc(m[1])}">${hl(p, ws)}</a>`;
+      if (/^Schedule\s*2/.test(p)) return `<a href="#spec" data-docgo="spec|">${hl(p, ws)}</a>`;
+      if (STD[p] && docId !== 'spec') return `<a href="#spec" data-specstd="${esc(p)}" title="${esc(STD[p].name)}">${hl(p, ws)}</a>`;
+      return hl(p, ws);
+    }).join('');
+  }
+  const cellHtml = (t, ws, docId) => {
     const lines = String(t || '').split('\n'), items = lines.filter(l => l.startsWith('• '));
-    if (!items.length) return lines.map(l => hl(l, ws)).join('<br>');
-    return lines.filter(l => !l.startsWith('• ')).map(l => `<div>${hl(l, ws)}</div>`).join('') + `<ul>${items.map(l => `<li>${hl(l.slice(2), ws)}</li>`).join('')}</ul>`;
+    if (!items.length) return lines.map(l => rich(l, ws, docId)).join('<br>');
+    return lines.filter(l => !l.startsWith('• ')).map(l => `<div>${rich(l, ws, docId)}</div>`).join('') + `<ul>${items.map(l => `<li>${rich(l.slice(2), ws, docId)}</li>`).join('')}</ul>`;
   };
-  const STD = Object.fromEntries(M.standards.map(s => [s.ref, s]));
-  function specBlocks(blocks, ws) {
+  function docBlocks(blocks, ws, docId) {
     let h = '', list = [];
-    const flush = () => { if (list.length) { h += `<ul class="sp-list">${list.map(t => `<li>${hl(t, ws)}</li>`).join('')}</ul>`; list = []; } };
-    for (const [type, v] of blocks) {
+    const flush = () => { if (list.length) { h += `<ul class="sp-list">${list.map(t => { const m = t.match(/^([a-z]{1,3}|[ivx]+)\)\s+(.*)$/); return m ? `<li class="lab"><span>${m[1]})</span><span>${rich(m[2], ws, docId)}</span></li>` : `<li>${rich(t, ws, docId)}</li>`; }).join('')}</ul>`; list = []; } };
+    for (const [type, v, v2] of blocks) {
       if (type === 'l') { list.push(v); continue; }
       flush();
-      if (type === 'p') { h += `<p class="${/:$/.test(v) ? 'sp-lead' : ''}">${hl(v, ws)}</p>`; continue; }
+      if (type === 'p') { h += `<p class="${/:$/.test(v) && v.length < 110 ? 'sp-lead' : ''}">${rich(v, ws, docId)}</p>`; continue; }
+      if (type === 'c') { h += `<div class="sp-subcl"><span class="sp-subn">${esc(v)}</span><p>${rich(v2, ws, docId)}</p></div>`; continue; }
+      if (type === 'h') { h += `<div class="sp-caption">${hl(v, ws)}</div>`; continue; }
       const rows = v, head = rows[0] || [];
       if (head.length >= 6 && /ref/i.test(head[0])) {
-        // Performance standards table: one card per standard
         h += `<div class="sp-stds">${rows.slice(1).map(r => {
           const st = STD[r[0]];
           return `<article class="sp-std" id="spec-std-${esc(r[0])}"><header><span class="sp-ref">${hl(r[0], ws)}</span><b>${hl(r[1], ws)}</b>${st && st.critical ? '<span class="sp-crit">Critical</span>' : ''}${st && st.event ? '<span class="sp-tag">Event-scored</span>' : ''}</header>
-            <div class="sp-target">${cellHtml(r[2], ws)}</div>
-            <dl class="sp-meta"><dt>${esc(head[3] || 'Applies')}</dt><dd>${cellHtml(r[3], ws)}</dd><dt>${esc(head[4] || 'Method')}</dt><dd>${cellHtml(r[4], ws)}</dd><dt>${esc(head[5] || 'By')}</dt><dd>${cellHtml(r[5], ws)}</dd>${r[6] ? `<dt>${esc(head[6] || 'KPI link')}</dt><dd>${cellHtml(r[6], ws)}</dd>` : ''}</dl>
+            <div class="sp-target">${cellHtml(r[2], ws, docId)}</div>
+            <dl class="sp-meta"><dt>${esc(head[3] || 'Applies')}</dt><dd>${cellHtml(r[3], ws, docId)}</dd><dt>${esc(head[4] || 'Method')}</dt><dd>${cellHtml(r[4], ws, docId)}</dd><dt>${esc(head[5] || 'By')}</dt><dd>${cellHtml(r[5], ws, docId)}</dd>${r[6] ? `<dt>${esc(head[6] || 'KPI link')}</dt><dd>${cellHtml(r[6], ws, docId)}</dd>` : ''}</dl>
             ${st ? `<a class="sp-go no-print" href="#model" data-stdgo="${esc(r[0])}">See in the Model register</a>` : ''}</article>`;
         }).join('')}</div>`;
-      } else if (head.length === 2) {
-        // Two-column fact table (background, outcome statement, scope)
-        h += `<dl class="sp-facts">${rows.slice(/^item$/i.test(head[0]) ? 1 : 0).map(r => `<dt>${hl(r[0], ws)}</dt><dd>${cellHtml(r[1], ws)}</dd>`).join('')}</dl>`;
+      } else if (head.length === 2 && /^item$/i.test(head[0])) {
+        h += `<dl class="sp-facts">${rows.slice(1).map(r => `<dt>${hl(r[0], ws)}</dt><dd>${cellHtml(r[1], ws, docId)}</dd>`).join('')}</dl>`;
       } else {
-        h += `<div class="tablebox"><table class="t sp-table"><thead><tr>${head.map(c => `<th>${hl(c, ws)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r => `<tr>${r.map(c => `<td class="txt">${cellHtml(c, ws)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+        // Group rows: a first cell with the other cells empty becomes a band across the table
+        h += `<div class="tablebox"><table class="t sp-table"><thead><tr>${head.map(c => `<th>${hl(c, ws)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r => r.length > 1 && r[0] && r.slice(1).every(c => !c) ? `<tr class="sp-band"><td colspan="${head.length}">${hl(r[0], ws)}</td></tr>` : `<tr>${r.map(c => `<td class="txt">${cellHtml(c, ws, docId)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
       }
     }
     flush();
     return h;
   }
-  // Search index: one entry per clause
-  const subText = u => (u.n + ' ' + u.t + ' ' + u.b.map(([t, v]) => t === 't' ? v.map(r => r.join(' ')).join(' ') : v).join(' ')).replace(/\s+/g, ' ');
-  const SPIDX = SP.sections.flatMap(s => s.subs.map(u => ({ s, u, text: subText(u), low: subText(u).toLowerCase() })));
-  function specSearch(q) {
-    const ws = specWords(q); if (!ws.length) return [];
-    const code = (q || '').trim().toUpperCase();
-    return SPIDX.map(x => {
+  function docSearch(doc, q) {
+    const ws = qWords(q); if (!ws.length) return [];
+    const code = (q || '').trim().toUpperCase(), qt = (q || '').trim();
+    return doc.idx.map(x => {
       if (!ws.every(w => x.low.includes(w))) return null;
-      let score = ws.reduce((a, w) => a + x.low.split(w).length - 1, 0) + (ws.every(w => (x.u.t + ' ' + x.s.t).toLowerCase().includes(w)) ? 20 : 0) + (x.u.n === q.trim() ? 50 : 0) + (STD[code] && x.text.includes(code) ? 30 : 0);
+      const score = ws.reduce((a, w) => a + x.low.split(w).length - 1, 0) + (ws.every(w => ((x.u.auto ? '' : x.u.t) + ' ' + x.s.t).toLowerCase().includes(w)) ? 20 : 0) + (x.u.n === qt ? 50 : 0) + (STD[code] && x.text.includes(code) ? 30 : 0);
       return { ...x, score };
     }).filter(Boolean).sort((a, b) => b.score - a.score);
   }
@@ -977,94 +1001,114 @@
     const a = Math.max(0, i - 70), b = Math.min(text.length, i + 170);
     return (a ? '… ' : '') + hl(text.slice(a, b), ws) + (b < text.length ? ' …' : '');
   }
-  function specHitsHtml(q) {
-    const ws = specWords(q); if (!ws.length) return '';
-    const hits = specSearch(q);
-    if (!hits.length) return `<p class="muted small sp-nohit">No clause in the specification contains ${ws.map(w => `“${esc(w)}”`).join(' and ')}.</p>`;
-    return `<div class="sp-hits-head small muted">${hits.length} clause${hits.length === 1 ? '' : 's'} found${hits.length > 40 ? ', showing the best 40' : ''}</div>
-      <ol class="sp-hits">${hits.slice(0, 40).map(x => `<li><a href="#spec" data-specgo="${esc(secId(x.s))}" data-specsub="${esc(x.u.n)}"><span class="sp-hit-ref">${esc(x.u.n)}</span><span><b>${hl(x.u.t, ws)}</b> <span class="muted small">${esc(secLabel(x.s))} · ${esc(x.s.t)}</span><span class="sp-snip">${snippet(x.text, ws)}</span></span></a></li>`).join('')}</ol>`;
+  function hitsHtml(doc, q) {
+    const ws = qWords(q); if (!ws.length) return '';
+    const hits = docSearch(doc, q);
+    const others = Object.values(DOCS).filter(d => d !== doc).map(d => [d, docSearch(d, q).length]).filter(([, n]) => n);
+    const elsewhere = others.length ? `<div class="sp-else small">Also found in ${others.map(([d, n]) => `<a href="#${d.id}" data-docsearch="${d.id}">${esc(d.short)} (${n})</a>`).join(', ')}</div>` : '';
+    if (!hits.length) return `<p class="muted small sp-nohit">No clause in the ${esc(doc.name)} contains ${ws.map(w => `“${esc(w)}”`).join(' and ')}.</p>${elsewhere}`;
+    return `<div class="sp-hits-head small muted">${hits.length} clause${hits.length === 1 ? '' : 's'} found${hits.length > 40 ? ', showing the best 40' : ''}</div>${elsewhere}
+      <ol class="sp-hits">${hits.slice(0, 40).map(x => `<li><a href="#${doc.id}" data-docgo="${doc.id}|${esc(x.s.key)}|${x.j}" data-fromhits="1"><span class="sp-hit-ref">${esc(x.u.n || secNum(x.s))}</span><span><b>${x.u.auto ? esc(x.s.t) : hl(x.u.t, ws)}</b> <span class="muted small">${esc(secLabel(doc, x.s))}${x.u.auto ? '' : ' · ' + esc(x.s.t)}</span><span class="sp-snip">${snippet(x.text, ws)}</span></span></a></li>`).join('')}</ol>`;
   }
-  function renderSpecHits(q) {
-    S.ui.specQ = q; save();
-    const box = $('#specHits'); if (box) box.innerHTML = specHitsHtml(q);
-    const lay = $('.sp-layout'); if (lay) lay.hidden = !!specWords(q).length;
+  function renderDocHits(id, q) {
+    const st = docSt(id); st.q = q; save();
+    const box = $('#docHits'); if (box) box.innerHTML = hitsHtml(DOCS[id], q);
+    const lay = $('.sp-layout'); if (lay) lay.hidden = !!qWords(q).length;
   }
-  function vSpec() {
-    const cur = specFind(S.ui.specSec || '') || null, q = S.ui.specQ || '', ws = specWords(S.ui.specHl || '');
-    const nStd = M.standards.length, nClause = SPIDX.length;
-    const curG = cur ? groupOf(cur) : null;
-    const tocLink = s => `<a href="#spec" data-specgo="${esc(secId(s))}" class="${cur === s ? 'on' : ''}${s.subs.length ? '' : ' empty'}"><span class="sp-num">${esc(secId(s))}</span><span>${esc(s.t)}</span></a>`;
-    const toc = SPEC_GROUPS.map(g => { const ss = SP.sections.filter(g.has), main = ss.filter(s => s.n), apps = ss.filter(s => s.app);
-      return `<details class="sp-tg" ${!cur || curG === g ? 'open' : ''}><summary>${esc(g.name)}<span>${esc(g.note)}</span></summary>${main.map(tocLink).join('')}${apps.length ? `<div class="sp-tsub">Appendices</div>${apps.map(tocLink).join('')}` : ''}</details>`; }).join('');
-    const idx = cur ? SPEC_ORDER.indexOf(cur) : -1, prev = SPEC_ORDER[idx - 1], next = SPEC_ORDER[idx + 1];
+  function vDoc(id) {
+    const doc = DOCS[id], st = docSt(id), cur = findSec(doc, st.sec) || null, q = st.q || '', ws = qWords(st.hl || '');
+    const curG = cur ? groupOf(doc, cur) : null, multi = doc.groups.length > 1;
+    const tocLink = s => `<a href="#${id}" data-docgo="${id}|${esc(s.key)}" class="${cur === s ? 'on' : ''}${s.subs.length ? '' : ' empty'}"><span class="sp-num">${esc(secNum(s))}</span><span>${esc(s.t)}</span></a>`;
+    const tocGroup = g => { const ss = doc.secs.filter(g.has), main = ss.filter(s => s.n), apps = ss.filter(s => s.app);
+      const inner = main.map(tocLink).join('') + (apps.length ? `<div class="sp-tsub">Appendices</div>${apps.map(tocLink).join('')}` : '');
+      return multi ? `<details class="sp-tg" ${!cur || curG === g ? 'open' : ''}><summary>${esc(g.name)}${g.note ? `<span>${esc(g.note)}</span>` : ''}</summary>${inner}</details>` : inner; };
+    const idx = cur ? doc.order.indexOf(cur) : -1, prev = doc.order[idx - 1], next = doc.order[idx + 1];
+    const kNote = g => {
+      if (id !== 'spec') return '';
+      const ids = [...new Set(doc.secs.filter(g.has).flatMap(s => specKpis(s).map(k => k.id)))]; if (!ids.length) return '';
+      if (ids.length > 1) return ` · ${ids.length} KPIs`;
+      const others = String(KPI[ids[0]].ts).split(/,\s*/).filter(n => !g.has({ n }));
+      return others.length ? ` · feeds ${ids[0]} with Section${others.length > 1 ? 's' : ''} ${others.join(' and ')}` : ` · ${ids[0]}, ${pc(C.avgWeight(cfg(), ids[0]))} avg weight`;
+    };
+    const card = s => { const ks = id === 'spec' ? specKpis(s) : [];
+      return `<a href="#${id}" data-docgo="${id}|${esc(s.key)}" class="sp-ccard${s.subs.length ? '' : ' empty'}${s.app ? ' app' : ''}"><span class="sp-cnum">${esc(secNum(s))}</span><span class="sp-ctitle">${esc(s.t)}</span><span class="sp-cmeta">${s.n ? '' : 'Appendix · '}${s.subs.length ? s.subs.length + ' clause' + (s.subs.length === 1 ? '' : 's') : 'In the Word document'}${ks.length ? ' · ' + ks.map(k => k.id).join(', ') : ''}</span></a>`; };
     let pane;
     if (!cur) {
-      const card = s => { const ks = secKpis(s);
-        return `<a href="#spec" data-specgo="${esc(secId(s))}" class="sp-ccard${s.subs.length ? '' : ' empty'}${s.app ? ' app' : ''}"><span class="sp-cnum">${esc(secId(s))}</span><span class="sp-ctitle">${esc(s.t)}</span><span class="sp-cmeta">${s.n ? '' : 'Appendix · '}${s.subs.length ? s.subs.length + ' clauses' : 'In the Word specification'}${ks.length ? ' · ' + ks.map(k => k.id).join(', ') : ''}</span></a>`; };
-      pane = `<div class="sp-contents"><h2 class="sp-h2">Contents</h2>${SPEC_GROUPS.map(g => { const ss = SP.sections.filter(g.has), main = ss.filter(s => s.n), apps = ss.filter(s => s.app), gk = groupKpis(g);
-        return `<section class="sp-group" id="spec-g-${g.id}"><header class="sp-ghead"><h3>${esc(g.name)}</h3><span class="muted small">${esc(g.note)} · ${main.reduce((a, s) => a + s.subs.length, 0)} clauses${gk.length ? ` · ${groupKpiNote(g)}` : ''}</span></header>
-          <div class="sp-cgrid">${main.map(card).join('')}</div>${apps.length ? `<div class="sp-tsub">Appendices</div><div class="sp-cgrid">${apps.map(card).join('')}</div>` : ''}</section>`; }).join('')}</div>`;
+      pane = `<div class="sp-contents"><h2 class="sp-h2">Contents</h2>${doc.groups.map(g => { const ss = doc.secs.filter(g.has), main = ss.filter(s => s.n), apps = ss.filter(s => s.app);
+        const nCl = ss.reduce((a, s) => a + s.subs.length, 0);
+        return `<section class="sp-group">${multi ? `<header class="sp-ghead"><h3>${esc(g.name)}</h3><span class="muted small">${g.note ? esc(g.note) + ' · ' : ''}${nCl} clauses${kNote(g)}</span></header>` : ''}
+          ${main.length ? `<div class="sp-cgrid${id !== 'spec' ? ' compact' : ''}">${main.map(card).join('')}</div>` : ''}${apps.length ? `${main.length ? '<div class="sp-tsub">Appendices</div>' : ''}<div class="sp-cgrid${id !== 'spec' ? ' compact' : ''}">${apps.map(card).join('')}</div>` : ''}</section>`; }).join('')}</div>`;
     } else {
-      const ks = secKpis(cur);
-      pane = `<article class="sp-section" id="spec-top">
-        <header class="sp-banner"><div class="sp-bnum">${esc(secId(cur))}</div><div><div class="sp-kicker">${esc(groupOf(cur).name)} · ${esc(secLabel(cur))}</div><h2>${esc(cur.t)}</h2>
+      const ks = id === 'spec' ? specKpis(cur) : [];
+      pane = `<article class="sp-section">
+        <header class="sp-banner"><div class="sp-bnum">${esc(secNum(cur))}</div><div><div class="sp-kicker">${esc(multi ? groupOf(doc, cur).name : doc.sched)} · ${esc(secLabel(doc, cur))}</div><h2>${esc(cur.t)}</h2>
           ${ks.length ? `<div class="sp-kpis">${ks.map(k => `<a href="#model" data-kpigo="${k.id}" class="sp-kchip">${k.id} ${esc(k.name)} · ${pc(C.avgWeight(cfg(), k.id))} avg weight</a>`).join('')}</div>` : ''}</div></header>
-        ${cur.subs.length ? `<nav class="sp-subnav no-print">${cur.subs.map(u => `<a href="#spec" data-specgo="${esc(secId(cur))}" data-specsub="${esc(u.n)}">${esc(u.n)} ${esc(u.t)}</a>`).join('')}</nav>` :
-          `<p class="muted sp-empty">${cur.n ? 'This section is not used in this contract.' : 'This appendix is drawings and schedules. Open it in the Word specification or the design-led PDF.'}</p>`}
-        ${cur.subs.map(u => `<section class="sp-clause" id="spec-${esc(u.n)}"><h3><span class="sp-cn">${esc(u.n)}</span>${hl(u.t, ws)}</h3>${specBlocks(u.b, ws)}</section>`).join('')}
-        <footer class="sp-pager no-print">${prev ? `<a class="btn" href="#spec" data-specgo="${esc(secId(prev))}">← ${esc(secId(prev))} ${esc(prev.t)}</a>` : '<span></span>'}<a class="btn" href="#spec" data-specgo="">Contents</a>${next ? `<a class="btn" href="#spec" data-specgo="${esc(secId(next))}">${esc(secId(next))} ${esc(next.t)} →</a>` : '<span></span>'}</footer>
+        ${cur.subs.some(u => !u.auto) ? `<nav class="sp-subnav no-print">${cur.subs.map((u, j) => u.auto ? '' : `<a href="#${id}" data-docgo="${id}|${esc(cur.key)}|${j}">${esc(u.n)} ${esc(u.t)}</a>`).join('')}</nav>` : ''}
+        ${cur.subs.length ? '' : `<p class="muted sp-empty">${cur.n ? 'This section is not used in this contract.' : 'This appendix is drawings and schedules. Open it in the Word document or the design-led PDF.'}</p>`}
+        ${cur.subs.map((u, j) => u.auto
+          ? `<section class="sp-clause sp-auto" id="${subId(doc, cur, j)}">${u.n ? `<span class="sp-cn">${esc(u.n)}</span>` : ''}<div>${docBlocks(u.b, ws, id)}</div></section>`
+          : `<section class="sp-clause" id="${subId(doc, cur, j)}"><h3>${u.n ? `<span class="sp-cn">${esc(u.n)}</span>` : ''}${hl(u.t, ws)}</h3>${docBlocks(u.b, ws, id)}</section>`).join('')}
+        <footer class="sp-pager no-print">${prev ? `<a class="btn" href="#${id}" data-docgo="${id}|${esc(prev.key)}">← ${esc(secNum(prev))} ${esc(prev.t)}</a>` : '<span></span>'}<a class="btn" href="#${id}" data-docgo="${id}|">Contents</a>${next ? `<a class="btn" href="#${id}" data-docgo="${id}|${esc(next.key)}">${esc(secNum(next))} ${esc(next.t)} →</a>` : '<span></span>'}</footer>
       </article>`;
     }
+    const nClause = doc.idx.length, nSec = doc.secs.filter(s => s.n && s.subs.length).length;
+    const others = Object.values(DOCS).filter(d => d !== doc);
     return `
-    <header class="sp-cover">
-      <div><div class="sp-kicker">Schedule 2 · ${esc(SP.site)}</div><h1>${esc(SP.kind)} <em>${esc(SP.title)}</em></h1>
-        <p>${esc(SP.status)} · ${esc(SP.date)} · Tātaki Auckland Unlimited</p></div>
-      <dl class="sp-stats"><div><dt>Sections</dt><dd>${SP.sections.filter(s => s.n && s.subs.length).length}</dd></div><div><dt>Clauses</dt><dd>${nClause}</dd></div><div><dt>Standards</dt><dd>${nStd}</dd></div></dl>
+    <header class="sp-cover sp-${id}">
+      <div><div class="sp-kicker">${esc(doc.sched)} · Auckland Stadiums Maintenance</div><h1>${esc(doc.name.replace(/ Specification$/, ''))} <em>Specification</em></h1>
+        <p>${esc(doc.data.status || '')} · ${esc(doc.data.date || '')} · Tātaki Auckland Unlimited</p><p class="sp-intro">${esc(doc.intro)}</p>
+        <div class="sp-others no-print">${others.map(d => `<a href="#${d.id}">${esc(d.sched)} · ${esc(d.short)}</a>`).join('')}</div></div>
+      <dl class="sp-stats"><div><dt>Sections</dt><dd>${nSec}</dd></div><div><dt>Clauses</dt><dd>${nClause}</dd></div>${id === 'spec' ? `<div><dt>Standards</dt><dd>${M.standards.length}</dd></div>` : `<div><dt>Appendices</dt><dd>${doc.secs.filter(s => s.app).length}</dd></div>`}</dl>
     </header>
-    ${howTo('spec', 'The full Stadiums Maintenance Technical Specification, word for word from the Word document. Each performance standard links to the same standard in the Model register, where its scoring is set.',
-      [['Search', 'Type a standard (e.g. M1.4), a clause (e.g. 8.3) or words (e.g. Captain\'s Run, slip hazard). Every matching clause is listed with the words highlighted.'],
-       ['Browse', 'Pick a section from the contents. Use the clause bar to jump within it, and the buttons at the bottom to turn the page.'],
-       ['Link to scoring', 'The KPI chip under a section title, and See in the Model register under each standard, open the Model tab at that KPI or standard.'],
+    ${howTo('doc', `The ${doc.name} (${doc.sched}), word for word from the Word document. References to another schedule, and standard numbers such as M1.4, are links.`,
+      [['Search', 'Type a clause number (e.g. 16.3), a standard (e.g. GD1.5) or words (e.g. no surprises). Every matching clause is listed with the words highlighted, and the other schedules show how many matches they have.'],
+       ['Browse', 'Pick a section from the contents. The buttons at the bottom turn to the previous or next section.'],
+       ['Move between schedules', 'Use the links under the title, the Specifications menu, or any “Schedule 1, 2 or 3” reference in the text.'],
        ['Print', 'Print section prints the section on screen.']])}
-    <div class="card sp-search no-print"><input type="search" id="specQ" placeholder="Search the specification: a standard (GD1.5), a clause (11.4) or words (event readiness)" value="${esc(q)}" aria-label="Search the technical specification" autocomplete="off">
-      ${cur ? '<button class="btn" data-act="specPrint">Print section</button>' : ''}<div id="specHits" aria-live="polite">${specHitsHtml(q)}</div></div>
-    <div class="sp-layout" ${specWords(q).length ? 'hidden' : ''}>
-      <nav class="sp-toc no-print" aria-label="Specification sections"><a href="#spec" data-specgo="" class="${cur ? '' : 'on'}"><span class="sp-num">≡</span><span>Contents</span></a>${toc}</nav>
-      <div id="specPane" class="sp-pane">${ws.length && cur ? `<div class="sp-hlnote no-print">Highlighting <mark>${esc(S.ui.specHl)}</mark> <button class="btn" data-act="specClearHl">Clear</button> <button class="btn" data-act="specBack">Back to results</button></div>` : ''}${pane}</div>
+    <div class="card sp-search no-print"><input type="search" id="docQ" data-doc="${id}" placeholder="Search the ${esc(doc.name)}: a clause (16.3), a standard (GD1.5) or words" value="${esc(q)}" aria-label="Search the ${esc(doc.name)}" autocomplete="off">
+      ${cur ? '<button class="btn" data-act="docPrint">Print section</button>' : ''}<div id="docHits" aria-live="polite">${hitsHtml(doc, q)}</div></div>
+    <div class="sp-layout" ${qWords(q).length ? 'hidden' : ''}>
+      <nav class="sp-toc no-print" aria-label="${esc(doc.name)} sections"><a href="#${id}" data-docgo="${id}|" class="${cur ? '' : 'on'}"><span class="sp-num">≡</span><span>Contents</span></a>${doc.groups.map(tocGroup).join('')}</nav>
+      <div class="sp-pane">${ws.length && cur ? `<div class="sp-hlnote no-print">Highlighting <mark>${esc(st.hl)}</mark> <button class="btn" data-act="docClearHl" data-doc="${id}">Clear</button> <button class="btn" data-act="docBack" data-doc="${id}">Back to results</button></div>` : ''}${pane}</div>
     </div>`;
   }
-  // Open the spec at a section, clause or standard
-  function specGo(sec, sub) {
-    S.ui.specSec = sec; save();
-    if (location.hash !== '#spec') { history.replaceState(null, '', '#spec'); }
+  const vGeneral = () => vDoc('general'), vSpec = () => vDoc('spec'), vContract = () => vDoc('contract');
+  // Open a document at a section and clause
+  function docGo(id, key, j, hlFromSearch) {
+    const st = docSt(id), found = findSec(DOCS[id], key); key = found ? found.key : '';
+    if (hlFromSearch) { st.hl = st.q; st.q = ''; } else if (key !== st.sec || j == null) { st.hl = ''; st.q = ''; }
+    st.sec = key; save();
+    if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
     route();
-    const el = sub ? document.getElementById(sub) : document.querySelector('.sp-layout');
-    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (sub) { el.classList.add('help-flash'); setTimeout(() => el.classList.remove('help-flash'), 1600); } }
+    const doc = DOCS[id], s = findSec(doc, key);
+    const el = s && j != null && j !== '' ? (typeof j === 'string' && j.startsWith('spec-std-') ? document.getElementById(j) : document.getElementById(subId(doc, s, +j))) : document.querySelector('.sp-layout');
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (j != null && j !== '') { el.classList.add('help-flash'); setTimeout(() => el.classList.remove('help-flash'), 1600); } }
   }
-  const specSecOfStd = ref => { const s = SP.sections.find(s => s.subs.some(u => u.b.some(([t, v]) => t === 't' && v.some(r => r[0] === ref)))); return s ? secId(s) : ''; };
+  const specSecOfStd = ref => { const s = SP.sections.find(s => s.subs.some(u => u.b.some(([t, v]) => t === 't' && v.some(r => r[0] === ref)))); return s ? (s.n || s.app) : ''; };
 
-  /* ---------- Performance Model drop-down in the top bar ---------- */
-  function pmToggle(open) {
-    const m = $('#pmMenu'); if (!m) return; const btn = m.querySelector('.tab-btn'), list = $('#pmList');
+  /* ---------- drop-down menus in the top bar (Performance Model, Specifications) ---------- */
+  function menuToggle(m, open) {
+    if (!m) return; const btn = m.querySelector('.tab-btn'), list = m.querySelector('.tab-list');
     if (open == null) open = list.hidden; list.hidden = !open; btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) (list.querySelector('[aria-current="page"]') || list.querySelector('a')).focus();
+    if (open) { document.querySelectorAll('.tab-menu').forEach(o => { if (o !== m) menuToggle(o, false); }); (list.querySelector('[aria-current="page"]') || list.querySelector('a')).focus(); }
   }
-  document.addEventListener('click', e => { const m = $('#pmMenu'); if (!m) return;
-    if (e.target.closest('#pmMenu .tab-btn')) { e.preventDefault(); pmToggle(); return; }
-    if (!e.target.closest('#pmMenu')) pmToggle(false); });
-  document.addEventListener('keydown', e => { const list = $('#pmList'); if (!list || list.hidden) return;
+  const closeMenus = () => document.querySelectorAll('.tab-menu').forEach(m => menuToggle(m, false));
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.tab-menu .tab-btn'); if (b) { e.preventDefault(); menuToggle(b.closest('.tab-menu')); return; }
+    document.querySelectorAll('.tab-menu').forEach(m => { if (!m.contains(e.target) || e.target.closest('.tab-list a')) menuToggle(m, false); }); });
+  document.addEventListener('keydown', e => { const list = document.querySelector('.tab-list:not([hidden])'); if (!list) return;
     const items = [...list.querySelectorAll('a')], i = items.indexOf(document.activeElement);
-    if (e.key === 'Escape') { pmToggle(false); $('#pmMenu .tab-btn').focus(); }
+    if (e.key === 'Escape') { const m = list.closest('.tab-menu'); menuToggle(m, false); m.querySelector('.tab-btn').focus(); }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); } });
 
   /* ---------- routing & events ---------- */
-  const views = { dashboard: vDashboard, events: vEvents, deductions: vDeductions, bands: vBands, model: vModel, overview: vOverview, setup: vSetup, help: vHelp, spec: vSpec };
+  const views = { dashboard: vDashboard, events: vEvents, deductions: vDeductions, bands: vBands, model: vModel, overview: vOverview, setup: vSetup, help: vHelp, spec: vSpec, general: vGeneral, contract: vContract };
   function route(keepScroll) {
     const v = (location.hash || '#overview').slice(1), name = views[v] ? v : 'overview';
     document.querySelectorAll('.tabs a').forEach(a => a.setAttribute('aria-current', a.dataset.view === name ? 'page' : 'false'));
-    const pmItem = document.querySelector(`#pmList a[data-view="${name}"]`);
-    $('#pmMenu').classList.toggle('on', !!pmItem); $('#pmCur').textContent = pmItem && name !== 'overview' ? pmItem.firstChild.textContent : '';
-    pmToggle(false);
+    document.querySelectorAll('.tab-menu').forEach(m => { const it = m.querySelector(`.tab-list a[data-view="${name}"]`);
+      m.classList.toggle('on', !!it); m.querySelector('.tab-cur').textContent = it && name !== 'overview' ? it.firstChild.textContent : ''; });
+    closeMenus();
     $('#monthSel').hidden = !(name === 'dashboard' || name === 'deductions');
     const y = window.scrollY; destroyCharts(); renderCtx();
     const note = modelNotice ? `<div class="card small" role="status"><div class="label">Model updated</div><p>${esc(modelNotice)}</p></div>` : '';
@@ -1086,13 +1130,12 @@
     if (t.dataset.dsort) { e.preventDefault(); const so = S.ui.dedSort || { by: 'month', dir: -1 }; S.ui.dedSort = so.by === t.dataset.dsort ? { by: so.by, dir: -so.dir } : { by: t.dataset.dsort, dir: t.dataset.dsort === 'standard' || t.dataset.dsort === 'kpi' ? 1 : -1 }; S.ui.dedAllOpen = true; save(); route(true); return; }
     if (t.dataset.gomonth) { e.preventDefault(); S.ui.month = t.dataset.gomonth; save(); route(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     if (t.dataset.goytd) { e.preventDefault(); const el = document.getElementById('dedYtd'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-    if ('specgo' in t.dataset) { e.preventDefault();
-      if (t.closest('#specHits')) { S.ui.specHl = S.ui.specQ; S.ui.specQ = ''; }
-      specGo(t.dataset.specgo, t.dataset.specsub ? 'spec-' + t.dataset.specsub : ''); return; }
+    if (t.dataset.docgo != null) { e.preventDefault(); const [id, key, j] = t.dataset.docgo.split('|'); docGo(id, key || '', j == null || j === '' ? null : j, !!t.dataset.fromhits); return; }
+    if (t.dataset.docsearch) { e.preventDefault(); const from = docSt($('#docQ').dataset.doc).q, st = docSt(t.dataset.docsearch); st.q = from; st.hl = ''; save(); location.hash = '#' + t.dataset.docsearch; return; }
     if (t.dataset.stdgo) { e.preventDefault(); S.ui.kfilter = 'all'; S.ui.q = t.dataset.stdgo; save(); location.hash = '#model'; return; }
     if (t.dataset.kpigo) { e.preventDefault(); S.ui.kfilter = t.dataset.kpigo; S.ui.q = ''; save(); location.hash = '#model'; return; }
-    if (t.dataset.specstd) { e.preventDefault(); const ref = t.dataset.specstd; S.ui.specHl = ''; S.ui.specQ = ''; specGo(specSecOfStd(ref), 'spec-std-' + ref); return; }
-    if (t.dataset.specsec) { e.preventDefault(); S.ui.specHl = ''; S.ui.specQ = ''; specGo(t.dataset.specsec, ''); return; }
+    if (t.dataset.specstd) { e.preventDefault(); const ref = t.dataset.specstd; docGo('spec', specSecOfStd(ref), 'spec-std-' + ref); return; }
+    if (t.dataset.specsec) { e.preventDefault(); docGo('spec', t.dataset.specsec, null); return; }
     if (t.dataset.helpgo) { e.preventDefault(); const el = document.getElementById(t.dataset.helpgo === 'ask' ? 'ask' : 'help-' + t.dataset.helpgo); if (el) { if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('help-flash'); setTimeout(() => el.classList.remove('help-flash'), 1500); } return; }
     const act = t.dataset.act; if (!act) return;
     const d = yd();
@@ -1108,9 +1151,9 @@
     if (act === 'addDed') { (d.deductions = d.deductions || []).push({ id: uid('d'), month: S.ui.month, ref: M.standards.find(s => s.cat).ref, count: 1, confirmed: false, note: '' }); dirty(); save(); route(true); }
     if (act === 'delDed') { const id = t.closest('[data-did]').dataset.did; d.deductions = d.deductions.filter(x => x.id !== id); save(); route(true); }
     if (act === 'sendQ') sendQuestion(t);
-    if (act === 'specClearHl') { S.ui.specHl = ''; save(); route(true); return; }
-    if (act === 'specBack') { S.ui.specQ = S.ui.specHl; S.ui.specHl = ''; save(); route(); const b = $('#specQ'); if (b) b.focus(); return; }
-    if (act === 'specPrint') { window.print(); return; }
+    if (act === 'docClearHl') { docSt(t.dataset.doc).hl = ''; save(); route(true); return; }
+    if (act === 'docBack') { const st = docSt(t.dataset.doc); st.q = st.hl; st.hl = ''; save(); route(); const b = $('#docQ'); if (b) b.focus(); return; }
+    if (act === 'docPrint') { window.print(); return; }
     if (act === 'exportXlsx') exportXlsx();
     if (act === 'exportJson') download(`stadium-performance-model-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(S, null, 1));
     if (act === 'importJson') $('#importFile').click();
@@ -1127,7 +1170,7 @@
   document.addEventListener('input', e => {
     const t = e.target, d = yd();
     if (t.id === 'helpQ') { renderHits(t.value); return; }
-    if (t.id === 'specQ') { renderSpecHits(t.value); return; }
+    if (t.id === 'docQ') { renderDocHits(t.dataset.doc, t.value); return; }
     if (t.matches('[data-evnote]')) { const ev = curEvent(), ref = t.closest('[data-ref]').dataset.ref; ev.results[ref].note = t.value; save(); }
     else if (t.matches('[data-ev="name"], [data-ev="signedBy"]')) { curEvent()[t.dataset.ev] = t.value; dirty(); save(); }
     else if (t.matches('[data-d="note"]')) { const x = d.deductions.find(x => x.id === t.closest('[data-did]').dataset.did); x.note = t.value; save(); }

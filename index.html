@@ -24,7 +24,7 @@
     </div>
     <nav class="tabs" aria-label="Sections">
       <div class="tab-menu" id="pmMenu">
-        <button type="button" class="tab-btn" aria-haspopup="true" aria-expanded="false" aria-controls="pmList"><span>Performance Model</span><span class="tab-cur" id="pmCur"></span><span class="tab-caret" aria-hidden="true">▾</span></button>
+        <button type="button" class="tab-btn" aria-haspopup="true" aria-expanded="false" aria-controls="pmList"><span>Performance Model</span><span class="tab-cur"></span><span class="tab-caret" aria-hidden="true">▾</span></button>
         <div class="tab-list" id="pmList" role="menu" hidden>
           <a href="#overview" data-view="overview" role="menuitem">Model overview<small>The model in plain English</small></a>
           <a href="#dashboard" data-view="dashboard" role="menuitem">Dashboard<small>Score, fee and KPI results by month</small></a>
@@ -34,7 +34,14 @@
           <a href="#model" data-view="model" role="menuitem">Model<small>KPIs, weightings and the standards register</small></a>
         </div>
       </div>
-      <a href="#spec" data-view="spec">Tech spec</a>
+      <div class="tab-menu" id="specMenu">
+        <button type="button" class="tab-btn" aria-haspopup="true" aria-expanded="false" aria-controls="specList"><span>Specifications</span><span class="tab-cur"></span><span class="tab-caret" aria-hidden="true">▾</span></button>
+        <div class="tab-list" id="specList" role="menu" hidden>
+          <a href="#general" data-view="general" role="menuitem">General spec<small>Schedule 1 · General Specification</small></a>
+          <a href="#spec" data-view="spec" role="menuitem">Technical spec<small>Schedule 2 · Technical Specification</small></a>
+          <a href="#contract" data-view="contract" role="menuitem">Contract specific spec<small>Schedule 3 · Contract Specific Specification, including the Performance Model</small></a>
+        </div>
+      </div>
       <a href="#help" data-view="help">Help</a>
       <a href="#setup" data-view="setup">Setup</a>
     </nav>
@@ -57,6 +64,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <script src="model.js"></script>
 <script src="spec.js"></script>
+<script src="sched.js"></script>
 <script src="sample.js"></script>
 <script src="core.js"></script>
 <script src="app.js"></script>

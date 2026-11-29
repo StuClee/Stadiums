@@ -1043,11 +1043,28 @@
   }
   const specSecOfStd = ref => { const s = SP.sections.find(s => s.subs.some(u => u.b.some(([t, v]) => t === 't' && v.some(r => r[0] === ref)))); return s ? secId(s) : ''; };
 
+  /* ---------- Performance Model drop-down in the top bar ---------- */
+  function pmToggle(open) {
+    const m = $('#pmMenu'); if (!m) return; const btn = m.querySelector('.tab-btn'), list = $('#pmList');
+    if (open == null) open = list.hidden; list.hidden = !open; btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) (list.querySelector('[aria-current="page"]') || list.querySelector('a')).focus();
+  }
+  document.addEventListener('click', e => { const m = $('#pmMenu'); if (!m) return;
+    if (e.target.closest('#pmMenu .tab-btn')) { e.preventDefault(); pmToggle(); return; }
+    if (!e.target.closest('#pmMenu')) pmToggle(false); });
+  document.addEventListener('keydown', e => { const list = $('#pmList'); if (!list || list.hidden) return;
+    const items = [...list.querySelectorAll('a')], i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { pmToggle(false); $('#pmMenu .tab-btn').focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); } });
+
   /* ---------- routing & events ---------- */
   const views = { dashboard: vDashboard, events: vEvents, deductions: vDeductions, bands: vBands, model: vModel, overview: vOverview, setup: vSetup, help: vHelp, spec: vSpec };
   function route(keepScroll) {
     const v = (location.hash || '#dashboard').slice(1), name = views[v] ? v : 'dashboard';
     document.querySelectorAll('.tabs a').forEach(a => a.setAttribute('aria-current', a.dataset.view === name ? 'page' : 'false'));
+    const pmItem = document.querySelector(`#pmList a[data-view="${name}"]`);
+    $('#pmMenu').classList.toggle('on', !!pmItem); $('#pmCur').textContent = pmItem ? pmItem.firstChild.textContent : '';
+    pmToggle(false);
     $('#monthSel').hidden = !(name === 'dashboard' || name === 'deductions');
     const y = window.scrollY; destroyCharts(); renderCtx();
     const note = modelNotice ? `<div class="card small" role="status"><div class="label">Model updated</div><p>${esc(modelNotice)}</p></div>` : '';

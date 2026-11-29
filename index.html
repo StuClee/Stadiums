@@ -23,14 +23,19 @@
       </div>
     </div>
     <nav class="tabs" aria-label="Sections">
-      <a href="#overview" data-view="overview">Model overview</a>
-      <a href="#dashboard" data-view="dashboard">Dashboard</a>
-      <a href="#events" data-view="events">Events</a>
-      <a href="#deductions" data-view="deductions">Monthly</a>
-      <a href="#help" data-view="help">Help</a>
-      <a href="#bands" data-view="bands">Bands</a>
-      <a href="#model" data-view="model">Model</a>
+      <div class="tab-menu" id="pmMenu">
+        <button type="button" class="tab-btn" aria-haspopup="true" aria-expanded="false" aria-controls="pmList"><span>Performance Model</span><span class="tab-cur" id="pmCur"></span><span class="tab-caret" aria-hidden="true">▾</span></button>
+        <div class="tab-list" id="pmList" role="menu" hidden>
+          <a href="#overview" data-view="overview" role="menuitem">Model overview<small>The model in plain English</small></a>
+          <a href="#dashboard" data-view="dashboard" role="menuitem">Dashboard<small>Score, fee and KPI results by month</small></a>
+          <a href="#events" data-view="events" role="menuitem">Events<small>Event calendar and readiness scorecards</small></a>
+          <a href="#deductions" data-view="deductions" role="menuitem">Monthly<small>Deductions and relief for the month</small></a>
+          <a href="#bands" data-view="bands" role="menuitem">Bands<small>Annual band reconciliation</small></a>
+          <a href="#model" data-view="model" role="menuitem">Model<small>KPIs, weightings and the standards register</small></a>
+        </div>
+      </div>
       <a href="#spec" data-view="spec">Tech spec</a>
+      <a href="#help" data-view="help">Help</a>
       <a href="#setup" data-view="setup">Setup</a>
     </nav>
     <div class="ctx">

@@ -1060,10 +1060,10 @@
   /* ---------- routing & events ---------- */
   const views = { dashboard: vDashboard, events: vEvents, deductions: vDeductions, bands: vBands, model: vModel, overview: vOverview, setup: vSetup, help: vHelp, spec: vSpec };
   function route(keepScroll) {
-    const v = (location.hash || '#dashboard').slice(1), name = views[v] ? v : 'dashboard';
+    const v = (location.hash || '#overview').slice(1), name = views[v] ? v : 'overview';
     document.querySelectorAll('.tabs a').forEach(a => a.setAttribute('aria-current', a.dataset.view === name ? 'page' : 'false'));
     const pmItem = document.querySelector(`#pmList a[data-view="${name}"]`);
-    $('#pmMenu').classList.toggle('on', !!pmItem); $('#pmCur').textContent = pmItem ? pmItem.firstChild.textContent : '';
+    $('#pmMenu').classList.toggle('on', !!pmItem); $('#pmCur').textContent = pmItem && name !== 'overview' ? pmItem.firstChild.textContent : '';
     pmToggle(false);
     $('#monthSel').hidden = !(name === 'dashboard' || name === 'deductions');
     const y = window.scrollY; destroyCharts(); renderCtx();

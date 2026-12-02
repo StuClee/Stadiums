@@ -48,6 +48,10 @@
   const VENUES = [{ id: 'GMS', name: 'Go Media Stadium Mt Smart', short: 'Mt Smart' }, { id: 'NHS', name: 'North Harbour Stadium', short: 'North Harbour' }, { id: 'WSS', name: 'Western Springs Stadium', short: 'Western Springs' }];
   const venue = () => VENUES.some(v => v.id === S.ui.venue) ? S.ui.venue : 'all';
   const vName = id => (VENUES.find(v => v.id === id) || {}).name || id;
+  /* Bands are declared and reconciled by venue (Schedule 3, Part E). Mt Smart keeps the original keys, so older data is treated as Mt Smart. */
+  const bandKey = (v, id) => v === 'GMS' ? id : v + '|' + id;
+  const bandOf = (d, v, id) => (d.bands || {})[bandKey(v, id)] || {};
+  const bandSum = (c, d, vs) => (vs || VENUES.map(x => x.id)).reduce((a, v) => { M.bands.forEach(b => { const r = C.band(c, bandOf(d, v, b.id)); a.lump += r.lump || 0; a.extra += r.extra; a.credit += r.credit; a.net += r.net; }); return a; }, { lump: 0, extra: 0, credit: 0, net: 0 });
   const vOf = x => x.venue || 'GMS';
   // The data for the venue chosen in the top bar (same objects, filtered lists); writes still go to yd()
   const ydv = () => { const d = yd(), v = venue(); if (v === 'all') return d;
@@ -150,7 +154,7 @@
     const ymSet = new Set(yms.map(x => x.month));
     const deds = (d.deductions || []).filter(x => ytd ? ymSet.has(x.month) : x.month === m.month).map(x => { const s = C.STD[x.ref] || {}; return `<tr><td><span class="pill-k">${esc(x.ref)}</span> ${esc(s.name || '')}${ytd ? `<div class="small muted">${esc(x.month)}</div>` : ''}</td><td class="num">${esc(x.count)}</td><td class="num">${x.confirmed ? (x.count * C.points(c, x.ref)) : '<span class="muted">not confirmed</span>'}</td><td>${esc(x.note || '')}</td></tr>`; }).join('');
     const yesNo = b => b ? '<span class="status s-below">Yes</span>' : '<span class="status s-pass">No</span>';
-    const bandsTot = M.bands.reduce((a, b) => { const r = C.band(c, (d.bands || {})[b.id] || {}); a.extra += r.extra; a.credit += r.credit; return a; }, { extra: 0, credit: 0 });
+    const bandsTot = bandSum(c, d);
     // KPI result bars: one bar per KPI on a 0 to 100 scale, a tick at its pass mark
     const kBars = (rows, title) => `<div class="kbars" role="img" aria-label="${esc(title)}"><div class="kbar kbar-head muted small" aria-hidden="true"><span>KPI</span><span class="kbar-w">Weight</span><span>Result, 0 to 100 (tick = pass mark)</span><span>Score</span></div>${rows.map(r => {
       const off = r.v == null, below = !off && r.v < r.pass;
@@ -450,26 +454,37 @@
 
   /* ---------- bands ---------- */
   function vBands() {
-    const c = cfg(), d = yd(); d.bands = d.bands || {};
+    const c = cfg(), d = yd(), vn = venue(), all = vn === 'all'; d.bands = d.bands || {};
     let tot = { lump: 0, extra: 0, credit: 0, net: 0 };
-    const inp = (b, f, w = 90) => `<input type="number" data-band="${b.id}" data-bf="${f}" value="${esc((d.bands[b.id] || {})[f] ?? '')}" style="max-width:${w}px">`;
-    const rows = M.bands.map(b => { const v = d.bands[b.id] || {}, r = C.band(c, v);
+    const inp = (b, f, w = 90) => `<input type="number" data-band="${bandKey(vn, b.id)}" data-bf="${f}" value="${esc(bandOf(d, vn, b.id)[f] ?? '')}" style="max-width:${w}px">`;
+    const bname = b => `<td><b>${esc(b.ts)}</b><div class="small muted">${esc(b.band)} · ${esc(b.item)} · ${esc(b.unit)}</div></td>`;
+    const st = r => `<span class="status ${r.status === 'Within band' ? 's-pass' : r.status === 'Not entered' ? 's-na' : 's-warn'}">${r.status}</span>`;
+    const rows = all ? M.bands.map(b => { let net = 0, lump = 0;
+      const cells = VENUES.map(x => { const r = C.band(c, bandOf(d, x.id, b.id)); net += r.net; lump += r.lump || 0; return `<td>${st(r)}<div class="small muted">${money(r.net)}</div></td>`; }).join('');
+      return `<tr>${bname(b)}<td class="num">${money(lump)}</td>${cells}<td class="num"><b>${money(net)}</b></td></tr>`; }).join('')
+      : M.bands.map(b => { const v = bandOf(d, vn, b.id), r = C.band(c, v);
       tot.lump += r.lump || 0; tot.extra += r.extra; tot.credit += r.credit; tot.net += r.net;
-      return `<tr><td><b>${esc(b.ts)}</b><div class="small muted">${esc(b.band)} · ${esc(b.item)} · ${esc(b.unit)}</div></td>
+      return `<tr>${bname(b)}
         <td>${inp(b, 'lump', 110)}</td><td>${inp(b, 'min', 70)}</td><td>${inp(b, 'max', 70)}</td><td>${inp(b, 'rate')}</td><td>${inp(b, 'credit')}</td><td>${inp(b, 'logged', 70)}</td><td>${inp(b, 'principal', 70)}</td>
-        <td><input type="checkbox" data-band="${b.id}" data-bf="allMet" ${v.allMet ? 'checked' : ''} aria-label="All standards met"></td>
-        <td><span class="status ${r.status === 'Within band' ? 's-pass' : r.status === 'Not entered' ? 's-na' : 's-warn'}">${r.status}</span></td>
+        <td><input type="checkbox" data-band="${bandKey(vn, b.id)}" data-bf="allMet" ${v.allMet ? 'checked' : ''} aria-label="All standards met"></td>
+        <td>${st(r)}</td>
         <td class="num">${money(r.extra)}</td><td class="num">${money(r.credit)}</td><td class="num"><b>${money(r.net)}</b></td></tr>`; }).join('');
+    const A = bandSum(c, d);
+    const table = all
+      ? `<table class="t"><thead><tr><th>Band</th><th class="num">Lump sum</th>${VENUES.map(x => `<th>${esc(x.short)}</th>`).join('')}<th class="num">Net</th></tr></thead>
+      <tbody>${rows}<tr class="sub"><td>Total</td><td class="num">${money(A.lump)}</td>${VENUES.map(x => `<td class="num">${money(bandSum(c, d, [x.id]).net)}</td>`).join('')}<td class="num">${money(A.net)}</td></tr></tbody></table>`
+      : `<table class="t"><thead><tr><th>Band</th><th>Lump sum</th><th>Min</th><th>Max</th><th>Rate above max</th><th>Credit below min</th><th>Logged</th><th>TAU-caused</th><th>All met</th><th>Status</th><th class="num">Extra</th><th class="num">Credit</th><th class="num">Net</th></tr></thead>
+      <tbody>${rows}<tr class="sub"><td>Total</td><td class="num">${money(tot.lump)}</td><td colspan="8"></td><td class="num">${money(tot.extra)}</td><td class="num">${money(tot.credit)}</td><td class="num">${money(tot.net)}</td></tr></tbody></table>`;
     return `
-    <div class="head"><div><div class="label">${esc(S.ui.contractor)} · ${esc(yearObj().name)}</div><h1>Annual band reconciliation (Part E)</h1></div></div>
-    ${howTo('bands', 'This page is where you <b>enter</b> the annual band reconciliation for each tendered band line (Part E). The totals feed the fee and band totals on the <a href="#dashboard">Dashboard</a>.', [
-      ['Enter the tendered band', 'At the start of the contract, enter each line\'s lump sum, minimum and maximum quantity, rate above the maximum and credit below the minimum, from the contractor\'s price schedule.'],
+    <div class="head"><div><div class="label">${esc(all ? 'All venues' : vName(vn))} · ${esc(S.ui.contractor)} · ${esc(yearObj().name)}</div><h1>Annual band reconciliation (Part E)</h1></div></div>
+    ${howTo('bands', 'This page is where you <b>enter</b> the annual band reconciliation for each tendered band line (Part E). Bands are declared and reconciled venue by venue: pick a venue in the top bar to enter its bands, or All venues to see the result for each venue. The totals for all venues feed the fee and band totals on the <a href="#dashboard">Dashboard</a>.', [
+      ['Enter the tendered band', 'At the start of the contract, pick the venue and enter each line\'s lump sum, minimum and maximum quantity, rate above the maximum and credit below the minimum, from the contractor\'s price schedule.'],
       ['Enter the year\'s quantities', 'At year end, enter the quantity logged for the year and the units above the maximum that TAU caused (for example extra events or changeovers TAU asked for).'],
-      ['Tick All met', `Tick All met when every standard for that service was met for the year. It reduces any credit below the minimum to ${pc(c.settings.creditShare)}.`],
+      ['Tick All met', `Tick All met when every standard for that service was met at that venue for the year. It reduces any credit below the minimum to ${pc(c.settings.creditShare)}.`],
       ['Check the result', 'Status shows whether the line is within band, above or below. Extra, Credit and Net show what is paid or credited; the totals are at the bottom.']])}
-    <div class="card small"><p>Enter the tendered band and rates for each line, the quantity logged for the year and the units above the maximum that TAU caused. Payable units are the lesser of units above the maximum and TAU-caused units; growth, weather or contractor-driven units above the maximum earn no payment. Units below the minimum earn a credit, reduced to ${pc(c.settings.creditShare)} where every standard in that service area was met all year. Renovation has no band and is reconciled against the approved programme and budget.</p></div>
-    <div class="card"><div class="tablebox"><table class="t"><thead><tr><th>Band</th><th>Lump sum</th><th>Min</th><th>Max</th><th>Rate above max</th><th>Credit below min</th><th>Logged</th><th>TAU-caused</th><th>All met</th><th>Status</th><th class="num">Extra</th><th class="num">Credit</th><th class="num">Net</th></tr></thead>
-      <tbody>${rows}<tr class="sub"><td>Total</td><td class="num">${money(tot.lump)}</td><td colspan="8"></td><td class="num">${money(tot.extra)}</td><td class="num">${money(tot.credit)}</td><td class="num">${money(tot.net)}</td></tr></tbody></table></div></div>`;
+    <div class="card small"><p>Enter the tendered band and rates for each line, the quantity logged for the year and the units above the maximum that TAU caused. Payable units are the lesser of units above the maximum and TAU-caused units; growth, weather or contractor-driven units above the maximum earn no payment. Units below the minimum earn a credit, reduced to ${pc(c.settings.creditShare)} where every standard in that service area was met at that venue all year. A shortfall at one venue is not set off against an excess at another. Renovation has no band and is reconciled against the approved programme and budget.</p></div>
+    ${all ? '<div class="card fin-allnote small">Showing all venues. <b>Pick a venue in the top bar to enter or edit its bands.</b></div>' : ''}
+    <div class="card"><div class="tablebox">${table}</div></div>`;
   }
 
   /* ---------- model ---------- */
@@ -747,7 +762,7 @@
       (d.deductions || []).forEach(x => de.push([x.month, x.ref, (C.STD[x.ref] || {}).kpi, (C.STD[x.ref] || {}).cat, x.count, x.confirmed ? 'Yes' : 'No', x.confirmed ? x.count * C.points(c, x.ref) : 0, x.note || '']));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(de), `${tag} Deductions`.slice(0, 31));
       const bd = [['Band', 'Item', 'Unit', 'Lump sum', 'Min', 'Max', 'Rate', 'Credit', 'Logged', 'TAU-caused', 'All met', 'Extra', 'Credit to TAU', 'Net']];
-      M.bands.forEach(b => { const v = (d.bands || {})[b.id] || {}, r = C.band(c, v); bd.push([b.ts + ' ' + b.band, b.item, b.unit, v.lump, v.min, v.max, v.rate, v.credit, v.logged, v.principal, v.allMet ? 'Yes' : 'No', r.extra, r.credit, r.net]); });
+      VENUES.forEach(x => M.bands.forEach(b => { const v = bandOf(d, x.id, b.id), r = C.band(c, v); bd.push([x.short + ': ' + b.ts + ' ' + b.band, b.item, b.unit, v.lump, v.min, v.max, v.rate, v.credit, v.logged, v.principal, v.allMet ? 'Yes' : 'No', r.extra, r.credit, r.net]); }));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(bd), `${tag} Bands`.slice(0, 31));
     }));
     XLSX.writeFile(wb, `Stadium Performance Model - ${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -833,13 +848,13 @@
         <li><b>Incentive:</b> ${st.incentiveMonths} or more months at ${st.incentiveScore} or above, with condition trends improving (tick this in Setup), releases the incentive pool.</li></ul>
         <p>The full ladder is in the Model tab (Part F).</p>` },
       { id: 'bands', title: 'Annual band reconciliation', body: `
-        <p>For each band line, enter the tendered lump sum, minimum and maximum quantities, the rate above the maximum and the credit below the minimum, then the quantity logged for the year and the units above the maximum that TAU caused.</p>
+        <p>Bands are declared and reconciled by venue (Schedule 3, Part E). Pick a venue in the top bar, then for each band line enter the tendered lump sum, minimum and maximum quantities, the rate above the maximum and the credit below the minimum, then the quantity logged for the year and the units above the maximum that TAU caused.</p>
         <ul><li>Units above the maximum are paid only where TAU caused them (the lesser of the two).</li>
-        <li>Units below the minimum earn the Principal a credit, reduced to ${pc(st.creditShare)} when <b>All met</b> is ticked.</li></ul>` },
+        <li>Units below the minimum earn the Principal a credit, reduced to ${pc(st.creditShare)} when <b>All met</b> is ticked.</li><li>A shortfall at one venue is not set off against an excess at another. <b>All venues</b> shows each venue's result and the contract total. Bands entered before this change are treated as Mt Smart.</li></ul>` },
       { id: 'venues', title: 'Venues: Mt Smart, North Harbour and Western Springs', body: `
         <p>The contract covers Go Media Stadium Mt Smart, North Harbour Stadium and Western Springs Stadium. Choose a venue in the top bar, or <b>All venues</b> for the contract view.</p>
         <ul><li><b>Performance Model:</b> every event and deduction carries a venue (set on the scorecard and the deduction row). The contract score, fee and abatement always use all three venues together. With one venue chosen, the Dashboard, Events, Monthly and Model overview pages show that venue’s events and deductions only, as a venue score; the Dashboard (All venues) has a Results by venue table.</li>
-        <li><b>Financials:</b> each venue has its own budget and claim amounts, which add up to the contract totals. The Monthly Performance Fee is split by the venue shares on the Budget page. Pick a venue to edit its budget or claim amounts; All venues shows the totals and a By venue table. Claim status, dates and evidence apply to the whole monthly claim. Band adjustments and the claim accrual are contract-wide.</li>
+        <li><b>Financials:</b> each venue has its own budget and claim amounts, which add up to the contract totals. The Monthly Performance Fee is split by the venue shares on the Budget page. Pick a venue to edit its budget or claim amounts; All venues shows the totals and a By venue table. Claim status, dates and evidence apply to the whole monthly claim. Bands are entered and reconciled by venue on the Bands page and the net of all venues is the contract band adjustment; the claim accrual is contract-wide.</li>
         <li><b>Contract dashboard:</b> events, renovation, garden and hard surface work are shown and ticked off venue by venue; turnarounds are measured between events at the same stadium. The indicative event list in Schedule 3 is for Mt Smart; add North Harbour and Western Springs events on the Events page.</li>
         <li>Data entered before venues were added is treated as Mt Smart.</li></ul>` },
       { id: 'home', title: 'Contract dashboard', body: `
@@ -1195,7 +1210,7 @@
   }
   // Fee results from the Performance Model for this contractor and year
   const feeYear = () => C.year(cfg(), yd(), months());
-  function bandNet() { const c = cfg(), d = yd(); return M.bands.reduce((a, b) => a + C.band(c, (d.bands || {})[b.id] || {}).net, 0); }
+  function bandNet() { return bandSum(cfg(), yd()).net; }
   const vIds = (v = venue()) => v === 'all' ? VENUES.map(x => x.id) : [v];
   const share = (f, v = venue()) => vIds(v).reduce((a, id) => a + (num((f.feeSplit || {})[id]) ?? 0), 0);
   function budgetOf(f, line, v = venue()) { const ms = months();

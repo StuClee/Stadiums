@@ -156,7 +156,7 @@ for s in parts:
             first = next((v for k, v in u['b'] if k == 'p'), '')
             u['t'] = (first[:70].rsplit(' ', 1)[0] + '…') if len(first) > 70 else first
 
-date = next((c.replace('Draft V1 ', '') for c in cover if re.search(r'20\d\d', c)), '')
+date = next((re.sub(r'^(Draft|Final)\s+V\d+\s+', '', c) for c in cover if re.search(r'20\d\d', c)), '')
 out = {'title': cover[0] if cover else '', 'site': cover[1].title() if len(cover) > 1 else '', 'date': date,
        'status': next((c.split(' ')[0] + ' ' + c.split(' ')[1] for c in cover if c.startswith('Draft') or c.startswith('Final')), ''), 'sections': parts}
 json.dump(out, open(sys.argv[2], 'w', encoding='utf-8'), ensure_ascii=False, indent=0)

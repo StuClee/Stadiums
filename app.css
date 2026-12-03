@@ -669,3 +669,36 @@ details.fold .fold-hint { margin-left: auto; }
 .head label.field select { min-height: 34px; padding: 4px 8px; width: auto; }
 table.t select.ded-kpi { display: block; margin-bottom: 4px; }
 @media print { details.fold:not([open]) > *:not(summary) { display: block; } details.fold > summary::before, .pick { display: none; } }
+
+/* Smaller headings on collapsible cards */
+details.fold > summary h2, details.howto > summary h2 { font-size: .9rem; }
+details.fold .fold-hint, details.howto > summary .small { font-size: .76rem; }
+details.card.fold, details.card.howto { padding: 9px 14px; }
+details.fold[open] > summary { margin-bottom: 8px; }
+/* Specifications: collapsible clauses and contents groups, pick lists */
+details.sp-clause { padding: 9px 26px; }
+details.sp-clause[open] { padding-bottom: 8px; }
+details.sp-clause > summary { list-style: none; cursor: pointer; color: var(--ink); border-radius: 6px; }
+details.sp-clause > summary::-webkit-details-marker { display: none; }
+details.sp-clause > summary h3 { margin: 0; font-size: .92rem; align-items: center; }
+details.sp-clause > summary h3::before { content: '▸'; color: var(--accent); font-size: .8rem; transition: transform .15s; }
+details.sp-clause[open] > summary h3::before { transform: rotate(90deg); }
+details.sp-clause[open] > summary { margin-bottom: 10px; }
+details.sp-clause > summary:hover h3 span:not(.sp-cn):not(.sp-cmeta) { color: var(--accent); }
+details.sp-clause > summary:focus-visible, details.sp-group > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+details.sp-clause > summary .sp-cmeta { margin-left: auto; font-weight: 400; font-family: var(--f-body); white-space: nowrap; }
+details.sp-group { margin-bottom: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 14px; }
+details.sp-group > summary.sp-ghead { list-style: none; cursor: pointer; border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+details.sp-group > summary::-webkit-details-marker { display: none; }
+details.sp-group > summary h3 { font-size: .95rem; }
+details.sp-group > summary::before { content: '▸'; color: var(--accent); font-weight: 700; transition: transform .15s; }
+details.sp-group[open] > summary::before { transform: rotate(90deg); }
+details.sp-group[open] > summary.sp-ghead { border-bottom: 2px solid var(--accent); padding-bottom: 6px; margin-bottom: 10px; }
+.sp-subnav { align-items: center; gap: 8px; flex-wrap: wrap; overflow: visible; }
+.sp-subnav select { flex: 1 1 260px; max-width: 460px; min-height: 32px; padding: 4px 8px; font-size: .86rem; }
+.sp-subnav .btn { min-height: 32px; padding: 4px 10px; font-size: .8rem; }
+.sp-search select { flex: 0 1 300px; min-height: 42px; }
+.sp-h2 { font-size: 1.15rem; margin: 0; }
+.sp-contents > .flex-between { margin-bottom: 8px; }
+@media (max-width: 860px) { details.sp-clause { padding-left: 16px; padding-right: 16px; } }
+@media print { details.sp-clause > summary h3::before { display: none; } }

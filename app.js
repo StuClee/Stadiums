@@ -926,7 +926,8 @@
       { id: 'spec', title: 'Specifications menu (Schedules 1, 2 and 3)', body: `
         <p>The Specifications menu holds the three contract schedules, word for word from the Word documents and laid out like the design-led editions: the General Specification (Schedule 1), the Technical Specification (Schedule 2, ${esc((window.SPEC || {}).date || '')}) and the Contract Specific Specification (Schedule 3, including the Contract Performance Model).</p>
         <ul><li><b>Search:</b> type a clause number (16.3), a standard (M1.4) or words (no surprises). Every clause containing all the words is listed, best match first, and the other two schedules show how many matches they have. Click a result to open it with the words highlighted; Back to results returns to the list.</li>
-        <li><b>Browse:</b> pick a section from the contents. The Technical Specification is grouped into Sports Turf, Gardens, Hard Surfaces, Events and Capital Works; the Contract Specific Specification by its parts. The buttons at the bottom turn to the previous or next section.</li>
+        <li><b>Browse:</b> pick a section from the <b>Go to a section</b> pick list beside the search box, or from the contents. The Technical Specification is grouped into Sports Turf, Gardens, Hard Surfaces, Events and Capital Works; the Contract Specific Specification by its parts. On the contents page each group opens and closes; click its heading to show its sections, or use Open all. The buttons at the bottom of a section turn to the previous or next section.</li>
+        <li><b>Clauses open and close:</b> a section first shows its clause headings only (with the number of standards in each). Click a heading to read that clause, choose it from <b>Jump to a clause</b>, or use <b>Open all clauses</b> and <b>Close all</b>; that choice is kept for the schedule. A clause opened from a search result, a link or the Model register opens by itself, and <b>Print section</b> prints every clause.</li>
         <li><b>Links:</b> every “Schedule 1, 2 or 3” reference and every standard number (such as O1.8) in the text is a link. In the Technical Specification each standard links to the Model register, and in the Model tab, Read in spec and the TS section links go the other way.</li>
         <li><b>Appendices:</b> drawings and schedules not in the Word text (Technical Specification Appendices A to D) are in the Word documents and the design-led PDFs.</li></ul>
         <p class="muted small">When a Word document changes, regenerate: <code>python make_ts.py "&lt;Schedule 2&gt;.docx" ts.json</code> then <code>python make_spec_js.py ts.json spec.js</code>; and <code>python make_sched_js.py "&lt;Schedule 1&gt;.docx" "&lt;Schedule 3&gt;.docx" sched.js</code>. Upload spec.js or sched.js.</p>` },
@@ -1139,20 +1140,22 @@
       return `<a href="#${id}" data-docgo="${id}|${esc(s.key)}" class="sp-ccard${s.subs.length ? '' : ' empty'}${s.app ? ' app' : ''}"><span class="sp-cnum">${esc(secNum(s))}</span><span class="sp-ctitle">${esc(s.t)}</span><span class="sp-cmeta">${s.n ? '' : 'Appendix · '}${s.subs.length ? s.subs.length + ' clause' + (s.subs.length === 1 ? '' : 's') : 'In the Word document'}${ks.length ? ' · ' + ks.map(k => k.id).join(', ') : ''}</span></a>`; };
     let pane;
     if (!cur) {
-      pane = `<div class="sp-contents"><h2 class="sp-h2">Contents</h2>${doc.groups.map(g => { const ss = doc.secs.filter(g.has), main = ss.filter(s => s.n), apps = ss.filter(s => s.app);
+      pane = `<div class="sp-contents"><div class="flex-between"><h2 class="sp-h2">Contents</h2>${multi ? foldBtns : ''}</div>${multi ? '<p class="muted small no-print" style="margin:0 0 10px">Click a heading to show its sections, or use the Go to pick list above.</p>' : ''}${doc.groups.map(g => { const ss = doc.secs.filter(g.has), main = ss.filter(s => s.n), apps = ss.filter(s => s.app);
         const nCl = ss.reduce((a, s) => a + s.subs.length, 0);
-        return `<section class="sp-group">${multi ? `<header class="sp-ghead"><h3>${esc(g.name)}</h3><span class="muted small">${g.note ? esc(g.note) + ' · ' : ''}${nCl} clauses${kNote(g)}</span></header>` : ''}
-          ${main.length ? `<div class="sp-cgrid${id !== 'spec' ? ' compact' : ''}">${main.map(card).join('')}</div>` : ''}${apps.length ? `${main.length ? '<div class="sp-tsub">Appendices</div>' : ''}<div class="sp-cgrid${id !== 'spec' ? ' compact' : ''}">${apps.map(card).join('')}</div>` : ''}</section>`; }).join('')}</div>`;
+        const body = `${main.length ? `<div class="sp-cgrid${id !== 'spec' ? ' compact' : ''}">${main.map(card).join('')}</div>` : ''}${apps.length ? `${main.length ? '<div class="sp-tsub">Appendices</div>' : ''}<div class="sp-cgrid${id !== 'spec' ? ' compact' : ''}">${apps.map(card).join('')}</div>` : ''}`;
+        const fid = 'doc-' + id + '-' + doc.groups.indexOf(g);
+        return multi ? `<details class="sp-group" data-fold="${fid}" ${foldOpen(fid, false) ? 'open' : ''}><summary class="sp-ghead"><h3>${esc(g.name)}</h3><span class="muted small">${g.note ? esc(g.note) + ' · ' : ''}${(n => n + ' section' + (n === 1 ? '' : 's'))(ss.filter(x => x.subs.length).length)} · ${nCl} clauses${kNote(g)}</span></summary>${body}</details>` : `<section class="sp-group">${body}</section>`; }).join('')}</div>`;
     } else {
       const ks = id === 'spec' ? specKpis(cur) : [];
       pane = `<article class="sp-section">
         <header class="sp-banner"><div class="sp-bnum">${esc(secNum(cur))}</div><div><div class="sp-kicker">${esc(multi ? groupOf(doc, cur).name : doc.sched)} · ${esc(secLabel(doc, cur))}</div><h2>${esc(cur.t)}</h2>
           ${ks.length ? `<div class="sp-kpis">${ks.map(k => `<a href="#model" data-kpigo="${k.id}" class="sp-kchip">${k.id} ${esc(k.name)} · ${pc(C.avgWeight(cfg(), k.id))} avg weight</a>`).join('')}</div>` : ''}</div></header>
-        ${cur.subs.some(u => !u.auto) ? `<nav class="sp-subnav no-print">${cur.subs.map((u, j) => u.auto ? '' : `<a href="#${id}" data-docgo="${id}|${esc(cur.key)}|${j}">${esc(u.n)} ${esc(u.t)}</a>`).join('')}</nav>` : ''}
+        ${cur.subs.some(u => !u.auto) ? `<nav class="sp-subnav no-print"><select data-docclause aria-label="Jump to a clause in this section"><option value="">Jump to a clause (${cur.subs.filter(u => !u.auto).length})</option>${cur.subs.map((u, j) => u.auto ? '' : `<option value="${subId(doc, cur, j)}">${esc(u.n)} ${esc(u.t)}</option>`).join('')}</select><button class="btn" data-act="docOpenAll" data-doc="${id}">Open all clauses</button><button class="btn" data-act="docCloseAll" data-doc="${id}">Close all</button></nav>` : ''}
         ${cur.subs.length ? '' : `<p class="muted sp-empty">${cur.n ? 'This section is not used in this contract.' : 'This appendix is drawings and schedules. Open it in the Word document or the design-led PDF.'}</p>`}
         ${cur.subs.map((u, j) => u.auto
           ? `<section class="sp-clause sp-auto" id="${subId(doc, cur, j)}">${u.n ? `<span class="sp-cn">${esc(u.n)}</span>` : ''}<div>${docBlocks(u.b, ws, id)}</div></section>`
-          : `<section class="sp-clause" id="${subId(doc, cur, j)}"><h3>${u.n ? `<span class="sp-cn">${esc(u.n)}</span>` : ''}${hl(u.t, ws)}</h3>${docBlocks(u.b, ws, id)}</section>`).join('')}
+          : (() => { const body = docBlocks(u.b, ws, id), tt = hl(u.t, ws), nStd = u.b.reduce((a, b) => a + (b[0] === 't' && (b[1][0] || []).length >= 6 && /ref/i.test(b[1][0][0]) ? b[1].length - 1 : 0), 0);
+            return `<details class="sp-clause" id="${subId(doc, cur, j)}" ${st.open === 'all' || (ws.length && (body + tt).includes('<mark>')) ? 'open' : ''}><summary><h3>${u.n ? `<span class="sp-cn">${esc(u.n)}</span>` : ''}<span>${tt}</span>${nStd ? `<span class="sp-cmeta">${nStd} standard${nStd === 1 ? '' : 's'}</span>` : ''}</h3></summary>${body}</details>`; })()).join('')}
         <footer class="sp-pager no-print">${prev ? `<a class="btn" href="#${id}" data-docgo="${id}|${esc(prev.key)}">← ${esc(secNum(prev))} ${esc(prev.t)}</a>` : '<span></span>'}<a class="btn" href="#${id}" data-docgo="${id}|">Contents</a>${next ? `<a class="btn" href="#${id}" data-docgo="${id}|${esc(next.key)}">${esc(secNum(next))} ${esc(next.t)} →</a>` : '<span></span>'}</footer>
       </article>`;
     }
@@ -1167,10 +1170,11 @@
     </header>
     ${howTo('doc', `The ${doc.name} (${doc.sched}), word for word from the Word document. References to another schedule, and standard numbers such as M1.4, are links.`,
       [['Search', 'Type a clause number (e.g. 16.3), a standard (e.g. GD1.5) or words (e.g. no surprises). Every matching clause is listed with the words highlighted, and the other schedules show how many matches they have.'],
-       ['Browse', 'Pick a section from the contents. The buttons at the bottom turn to the previous or next section.'],
+       ['Browse', 'Pick a section from the <b>Go to a section</b> list beside the search box, or from the contents. In a section, clauses start closed: click a clause heading to read it, use <b>Jump to a clause</b>, or <b>Open all clauses</b>. The buttons at the bottom turn to the previous or next section.'],
        ['Move between schedules', 'Use the links under the title, the Specifications menu, or any “Schedule 1, 2 or 3” reference in the text.'],
-       ['Print', 'Print section prints the section on screen.']])}
+       ['Print', 'Print section prints the whole section on screen, with every clause open.']])}
     <div class="card sp-search no-print"><input type="search" id="docQ" data-doc="${id}" placeholder="Search the ${esc(doc.name)}: a clause (16.3), a standard (GD1.5) or words" value="${esc(q)}" aria-label="Search the ${esc(doc.name)}" autocomplete="off">
+      <select data-docsec="${id}" aria-label="Go to a section of the ${esc(doc.name)}"><option value="">${cur ? 'Contents' : 'Go to a section'}</option>${doc.groups.map(g => { const ss = doc.secs.filter(g.has).filter(x => x.subs.length); const o = ss.map(x => `<option value="${esc(x.key)}" ${cur === x ? 'selected' : ''}>${esc(secNum(x))} ${esc(x.t)}</option>`).join(''); return multi ? `<optgroup label="${esc(g.name)}">${o}</optgroup>` : o; }).join('')}</select>
       ${cur ? '<button class="btn" data-act="docPrint">Print section</button>' : ''}<div id="docHits" aria-live="polite">${hitsHtml(doc, q)}</div></div>
     <div class="sp-layout${cur ? '' : ' full'}" ${qWords(q).length ? 'hidden' : ''}>
       ${cur ? `<nav class="sp-toc no-print" aria-label="${esc(doc.name)} sections"><a href="#${id}" data-docgo="${id}|"><span class="sp-num">≡</span><span>Contents</span></a>${doc.groups.map(tocGroup).join('')}</nav>` : ''}
@@ -1187,7 +1191,7 @@
     route();
     const doc = DOCS[id], s = findSec(doc, key);
     const el = s && j != null && j !== '' ? (typeof j === 'string' && j.startsWith('spec-std-') ? document.getElementById(j) : document.getElementById(subId(doc, s, +j))) : document.querySelector('.sp-layout');
-    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (j != null && j !== '') { el.classList.add('help-flash'); setTimeout(() => el.classList.remove('help-flash'), 1600); } }
+    if (el) { const dt = el.closest('details.sp-clause'); if (dt) dt.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (j != null && j !== '') { el.classList.add('help-flash'); setTimeout(() => el.classList.remove('help-flash'), 1600); } }
   }
   const specSecOfStd = ref => { const s = SP.sections.find(s => s.subs.some(u => u.b.some(([t, v]) => t === 't' && v.some(r => r[0] === ref)))); return s ? (s.n || s.app) : ''; };
 
@@ -1742,7 +1746,8 @@
     if (act === 'sendQ') sendQuestion(t);
     if (act === 'docClearHl') { docSt(t.dataset.doc).hl = ''; save(); route(true); return; }
     if (act === 'docBack') { const st = docSt(t.dataset.doc); st.q = st.hl; st.hl = ''; save(); route(); const b = $('#docQ'); if (b) b.focus(); return; }
-    if (act === 'docPrint') { window.print(); return; }
+    if (act === 'docPrint') { const ds = [...document.querySelectorAll('details.sp-clause')], was = ds.map(x => x.open); ds.forEach(x => x.open = true); window.print(); ds.forEach((x, i) => x.open = was[i]); return; }
+    if (act === 'docOpenAll' || act === 'docCloseAll') { docSt(t.dataset.doc).open = act === 'docOpenAll' ? 'all' : ''; save(); document.querySelectorAll('details.sp-clause').forEach(x => x.open = act === 'docOpenAll'); return; }
     if (act === 'exportXlsx') exportXlsx();
     if (act === 'exportJson') download(`stadium-performance-model-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(S, null, 1));
     if (act === 'importJson') $('#importFile').click();
@@ -1783,6 +1788,8 @@
       if (t.checked) mo[t.dataset.na] = ''; else delete mo[t.dataset.na]; dirty(); save(); route(true); }
     else if (t.matches('[data-band]')) { d.bands = d.bands || {}; const b = (d.bands[t.dataset.band] = d.bands[t.dataset.band] || {});
       b[t.dataset.bf] = t.type === 'checkbox' ? t.checked : num(t.value); dirty(); save(); route(true); }
+    else if (t.matches('[data-docsec]')) { docGo(t.dataset.docsec, t.value, null); }
+    else if (t.matches('[data-docclause]')) { const el = t.value && document.getElementById(t.value); if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('help-flash'); setTimeout(() => el.classList.remove('help-flash'), 1600); } t.value = ''; }
     else if (t.matches('[data-kfilter]')) { if (S.ui.kfilter === 'event' || S.ui.kfilter === 'critical') S.ui.ktype = S.ui.kfilter; S.ui.kfilter = t.value; save(); route(true); }
     else if (t.matches('[data-ktype]')) { if (S.ui.kfilter === 'event' || S.ui.kfilter === 'critical') S.ui.kfilter = 'all'; S.ui.ktype = t.value; save(); route(true); }
     else if (t.matches('[data-kcat]')) { S.ui.kcat = t.value; save(); route(true); }

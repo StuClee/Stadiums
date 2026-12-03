@@ -684,7 +684,7 @@
     <div class="head"><h1>Setup</h1>${foldBtns}</div>
     ${howTo('setup', 'This page holds the <b>settings</b> for this browser. Most are set once at the start of the contract; the one to update every month is Last month reported. Click a heading to open or close its section.', [
       ['Set up the contract', 'Rename the sample contractor to the appointed contractor and check the contract year and its first month.'],
-      ['Each month', 'Set <b>Last month reported</b> to the month just assessed, so later months stay blank and do not count. Tick Condition trends improving when that is confirmed (for the incentive).'],
+      ['Each month', 'Set <b>Last month reported</b> to the month just assessed, so later months stay blank and do not count. Set Condition trends to Improving when that is confirmed (for the incentive).'],
       ['Settings and weightings', 'Fee, scoring settings and the KPI weightings by month follow Schedule 1 and the Calculation Sheet V4. Change them only if the contract changes; Restore model settings puts them back.'],
       ['Back up and share', 'Results are kept in this browser only. Export a backup each month, and send the file to anyone who needs the results; they use Import backup.']])}
     ${fold('set-report', `${esc(y.name)} reporting`, `<div class="kv">
@@ -820,10 +820,18 @@
         <p>This app scores the stadium maintenance contractor each month under Schedule 1 (the Performance Model). It follows the Performance Model Calculation Sheet V4 and the Stadiums Maintenance Technical Specification (21 November 2026), so the numbers match the Excel workbook.</p>
         <ol><li>Choose the <b>contractor</b>, <b>contract year</b> and <b>month</b> in the top bar. The month list only shows on the Dashboard and Monthly tabs.</li>
         <li>Record each event in <b>Events</b> and mark every event-scored standard Pass or Fail.</li>
-        <li>Log incidents, audit breaches, late items and monthly measured standards in <b>Monthly</b>, and tick <b>Confirmed</b> once the Principal's Representative agrees.</li>
+        <li>Log incidents, audit breaches, late items and monthly measured standards in <b>Monthly</b> (choose the KPI, then the standard), and tick <b>Confirmed</b> once the Principal's Representative agrees.</li>
         <li>Check the result on the <b>Dashboard</b> and save the monthly report with <b>Save as PDF</b>.</li>
         <li>At year end, complete the <b>Bands</b> reconciliation.</li></ol>
         <p>The first time you open the app it shows sample data for FieldTurf NZ (July to October 2026) so the screens are not empty. Click <b>Remove sample data</b> at the bottom of the Dashboard (or use Setup) before recording real results. Settings and weightings are kept, and no month counts as reported until you set <b>Last month reported</b> in Setup.</p>` },
+      { id: 'folds', title: 'Opening and closing sections, and pick lists', body: `
+        <p>On the <b>Model overview</b>, <b>Monthly</b>, <b>Model</b> and <b>Setup</b> pages each section is a card you can open or close, so the page only shows what you are working on.</p>
+        <ul><li><b>Click a section heading</b> (the small arrow beside it) to open or close it. The word on the right shows whether a click will show or hide it.</li>
+        <li><b>Open all</b> and <b>Close all</b> at the top right of each page do every section at once.</li>
+        <li>The app remembers what you left open, in this browser. A link that goes to a closed section (for example Year to date by month, or a standard opened from the Technical spec) opens it for you.</li>
+        <li>What starts open: on Model overview, How the pieces fit together and the worked example; on Monthly, Step 1 and the KPI results; on Model, the KPI scorecard and the standards register; on Setup, the reporting section.</li>
+        <li><b>Pick lists</b> replace typing and long lists where they can: KPI then standard for a deduction, the relief reason, the register filters, the month a weight is shown for, and the month shown in the Setup weightings. Each is explained under its page below.</li>
+        <li>Before printing one of these pages, click <b>Open all</b> so every section is on the printout.</li></ul>` },
       { id: 'data', title: 'Where your data is kept', body: `
         <p>Results are saved in <b>this browser on this computer only</b>. Nothing is uploaded to the website, and other people cannot see your entries.</p>
         <ul><li>To share results or move to another computer, use <b>Setup &gt; Export backup (JSON)</b>, send the file, then <b>Import backup</b> on the other computer. Importing replaces what is in that browser.</li>
@@ -832,7 +840,7 @@
       { id: 'monthly-steps', title: 'The monthly routine', body: `
         <ol><li><b>During the month:</b> after each event, open it in Events, mark the readiness sign-off scorecard and record the person signing off.</li>
         <li><b>Month end:</b> enter confirmed deductions in Monthly. Only rows ticked Confirmed count.</li>
-        <li>Tick <b>Not assessed</b> for any KPI covered by Part F relief (for example the field closed by TAU, a declared extreme weather event or a failed TAU asset) and record the reason.</li>
+        <li>Tick <b>Not assessed</b> for any KPI covered by Part F relief (for example the field closed by TAU, a declared extreme weather event or a failed TAU asset) and choose the reason from the list.</li>
         <li>In Setup, set <b>Last month reported</b> to this month so later months stay blank.</li>
         <li>Review the Dashboard: overall score, fee paid, rectification test and escalation tests.</li>
         <li>Save the PDF report and export a backup.</li></ol>` },
@@ -854,8 +862,10 @@
         <li>KPI-V Renovation is scored only at the <b>first event after renovation</b>; tick that box on the event.</li>
         <li>A standard fixed before kick-off still records the fail.</li></ul>` },
       { id: 'deductions', title: 'Monthly deductions and relief', body: `
-        <p>Use <b>Add deduction</b> for each confirmed item: choose the standard, the count and tick Confirmed by the Principal's Representative.</p>
-        <p><b>Year to date by month</b> (lower on the page, or the button at the top) totals each month from the start of the year to the month chosen: rows logged, confirmed and not confirmed, B, D and G counts, points taken off after the cap, the KPIs affected, the overall score and abatement. Click a month to open it. Open <b>All deductions year to date</b> to see every row; click a column heading to sort by month, standard, KPI, status or points, and click again to reverse.</p>
+        <p>The page has three sections that open and close: <b>Step 1 Deductions logged</b>, <b>Year to date by month</b> and <b>Steps 2 and 3 KPI results and relief</b>.</p>
+        <p>Use <b>Add deduction</b> for each confirmed item. Choose the <b>KPI</b> first, then the <b>standard</b> from the short list for that KPI (Usage Cameras is at the bottom of the KPI list), then the venue and the count, and tick Confirmed by the Principal's Representative. Changing the KPI moves the row to that KPI's first standard, so pick the standard again.</p>
+        <p><b>Relief (Part F):</b> in the KPI results table tick <b>Not assessed</b>, then choose the reason: ${RELIEF.map(esc).join(', ')}, or <b>Other (describe)</b>, which opens a box to type the reason. The reason shows when you hover over that KPI on the Dashboard.</p>
+        <p><b>Year to date by month</b> (closed to start with; click its heading or the button at the top) totals each month from the start of the year to the month chosen: rows logged, confirmed and not confirmed, B, D and G counts, points taken off after the cap, the KPIs affected, the overall score and abatement. Click a month to open it. Open <b>All deductions year to date</b> to see every row; click a column heading to sort by month, standard, KPI, status or points, and click again to reverse. The <b>KPI</b> and <b>Status</b> pick lists above it narrow the list, for example to rows not yet confirmed.</p>
         <dl><dt>Category B Breach (${cat('B')} points each)</dt><dd>Incidents, audit breaches, items missed or not corrected, and monthly measured standards outside target and tolerance.</dd>
         <dt>Category D Timeliness and records (${cat('D')} points each)</dt><dd>Late responses, repairs or quotes, missed test rounds, late or incomplete records.</dd>
         <dt>Category G Report only (${cat('G')} points)</dt><dd>KPI-U Usage Cameras: logged and reported, not scored. U1.7 and U1.9 are still critical, so a confirmed breach still triggers a rectification plan.</dd></dl>
@@ -867,7 +877,8 @@
         <li><b>KPI-GD Gardens:</b> higher weight in ${onMonths('KPI-GD')} (the main garden rounds), a lower weight in other months.</li>
         <li><b>KPI-HS Hard Surfaces:</b> higher weight in ${onMonths('KPI-HS')} (the main hard surface rounds), a lower weight in other months.</li>
         <li>The other turf KPIs share the rest of each month in proportion to their base weights.</li></ul>
-        <p>A KPI with 0% weight in a month shows <b>Not scored this month</b> and does not affect the score. Change weights in Setup; <b>Restore model settings</b> returns to the V4 weights.</p>` },
+        <p>A KPI with 0% weight in a month shows <b>Not scored this month</b> and does not affect the score. Change weights in Setup, where the <b>Show</b> pick list gives the whole year as a grid or one month as a simple list; <b>Restore model settings</b> returns to the V4 weights.</p>
+        <p>To <b>see</b> the weights for a month without changing them, use the <b>Weights shown for</b> pick list on the Model tab (KPI scorecard) or the Model overview (Which service areas count most). It shows the average over the contract year or any one month, and the choice applies to both pages.</p>` },
       { id: 'scoring', title: 'How the score and fee are worked out', body: `
         <ol><li><b>Event score</b> for each KPI at each event: 100 less ${st.eventPoints} per failed standard.</li>
         <li><b>KPI result</b> for the month: average event score (${st.noEventScore} with no event) less confirmed deductions, capped at ${st.capPerStandard} points per standard.</li>
@@ -885,7 +896,7 @@
         <ul><li><b>Rectification plan</b> within 5 working days: any event failure, any critical failure, or ${st.rectificationMonths} consecutive months below ${st.passThreshold}.</li>
         <li><b>Formal performance review:</b> three months below ${st.passThreshold} in any six.</li>
         <li><b>Notice of default:</b> six months below ${st.passThreshold} in any twelve, or a failed rectification plan.</li>
-        <li><b>Incentive:</b> ${st.incentiveMonths} or more months at ${st.incentiveScore} or above, with condition trends improving (tick this in Setup), releases the incentive pool.</li></ul>
+        <li><b>Incentive:</b> ${st.incentiveMonths} or more months at ${st.incentiveScore} or above, with condition trends improving (set this in Setup), releases the incentive pool.</li></ul>
         <p>The full ladder is in the Model tab (Part F).</p>` },
       { id: 'bands', title: 'Annual band reconciliation', body: `
         <p>Bands are declared and reconciled by venue (Schedule 3, Part E). Pick a venue in the top bar, then for each band line enter the tendered lump sum, minimum and maximum quantities, the rate above the maximum and the credit below the minimum, then the quantity logged for the year and the units above the maximum that TAU caused.</p>
@@ -920,13 +931,18 @@
         <li><b>Appendices:</b> drawings and schedules not in the Word text (Technical Specification Appendices A to D) are in the Word documents and the design-led PDFs.</li></ul>
         <p class="muted small">When a Word document changes, regenerate: <code>python make_ts.py "&lt;Schedule 2&gt;.docx" ts.json</code> then <code>python make_spec_js.py ts.json spec.js</code>; and <code>python make_sched_js.py "&lt;Schedule 1&gt;.docx" "&lt;Schedule 3&gt;.docx" sched.js</code>. Upload spec.js or sched.js.</p>` },
       { id: 'model', title: 'Model and Model overview tabs', body: `
-        <p><b>Model</b> lists the KPIs, scoring categories, score to fee table, escalation ladder and all ${M.standards.length} performance standards with their targets and how they are measured. Use the filter and search to find a standard.</p>
-        <p><b>Model overview</b> explains the model in pictures: how a month is scored, the weightings and the escalation steps. It is useful for briefing new staff.</p>` },
+        <p><b>Model</b> lists the KPIs, scoring categories, score to fee table, escalation ladder and all ${M.standards.length} performance standards with their targets and how they are measured. Each part is a section that opens and closes; the KPI scorecard and the standards register start open.</p>
+        <ul><li><b>KPI scorecard:</b> the <b>Weights shown for</b> pick list changes the weight column from the year average to any one month. A KPI at 0% that month shows Not scored.</li>
+        <li><b>Standards register:</b> narrow it with the <b>KPI</b>, <b>Type</b> (event-scored or critical only) and <b>Category</b> pick lists, or type in <b>Search</b>. The heading shows how many standards match. <b>Clear filters</b> shows all ${M.standards.length} again.</li></ul>
+        <p><b>Model overview</b> explains the model in pictures: how a month is scored, the weightings and the escalation steps. It is useful for briefing new staff. Open the sections you want to talk through.</p>
+        <ul><li><b>Which service areas count most:</b> use <b>Weights shown for</b> to see the year average or one month, for example a renovation month.</li>
+        <li><b>A worked example:</b> choose the <b>Month</b> and the <b>KPI to follow</b> to see that KPI's result worked through to the overall score, the fee and any rectification plan, using the results in this browser.</li></ul>` },
       { id: 'setup', title: 'Setup', body: `
-        <ul><li><b>Contractor:</b> rename the sample contractor or add another.</li>
-        <li><b>Reporting:</b> year name, first month, last month reported and the condition trends tick for the incentive.</li>
+        <p>Each group of settings is a section that opens and closes. Only the reporting section starts open, because it is the one used every month.</p>
+        <ul><li><b>Reporting:</b> pick lists for <b>Last month reported</b> and <b>Condition trends</b> (set to Improving once confirmed, for the incentive), the year name, and the first month of the contract year as a month and a year.</li>
+        <li><b>Contractor:</b> rename the sample contractor or add another.</li>
         <li><b>Fee, score and scoring settings:</b> monthly fee, pass threshold, abatement, incentive, points and caps.</li>
-        <li><b>KPI weightings by month</b> and each KPI's pass mark.</li>
+        <li><b>KPI weightings by month</b> and each KPI's pass mark. The <b>Show</b> pick list gives all months as a grid, or one month as a list with the KPI names, which is easier on a small screen. A month that does not total 100% is marked in the list, and the heading shows <b>check totals</b>.</li>
         <li><b>Data:</b> export to Excel, export and import backups, clear all data, load sample data.</li></ul>
         <p>Settings changed here apply only in this browser. When the model is updated, saved weightings reset once to the new model and a notice explains this; events, deductions and bands are kept.</p>` },
       { id: 'faq', title: 'Common questions', body: `
@@ -935,6 +951,8 @@
         <dt>My deduction is not counting.</dt><dd>Tick Confirmed by PR, check the month in the top bar, and remember the ${st.capPerStandard}-point cap per standard.</dd>
         <dt>A colleague cannot see my results.</dt><dd>Results stay in your browser. Send them a backup file (Setup &gt; Export backup).</dd>
         <dt>Does the app match the Excel Calculation Sheet?</dt><dd>Yes, it uses the same rules and weights as Calculation Sheet V4. Export to Excel to compare.</dd>
+        <dt>A section I used before has gone.</dt><dd>It is closed, not removed. Click its heading, or use Open all at the top right of the page.</dd>
+        <dt>I cannot find a standard in the deduction list.</dt><dd>Choose its KPI first; the standard list only shows that KPI's standards. The Model tab register search finds which KPI a standard belongs to.</dd>
         <dt>How do I print the manual?</dt><dd>Use the Print manual button at the top of this page.</dd></dl>` }
     ];
   }

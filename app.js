@@ -20,6 +20,18 @@
   // "How this page works" box: collapsible, remembers if closed per page
   const howTo = (page, intro, steps) => `<details class="card howto no-print" data-how="${page}" ${(S.ui.howOpen || {})[page] ? 'open' : ''}><summary><h2>How this page works</h2><span class="muted small">click to ${(S.ui.howOpen || {})[page] ? 'hide' : 'show'}</span></summary>
       <p class="small">${intro}</p><ol class="ov-cycle">${steps.map(([t, d]) => `<li><b>${t}</b><span class="muted">${d}</span></li>`).join('')}</ol></details>`;
+  // Collapsible card: click the heading to open or close it; the choice is remembered in this browser
+  const foldOpen = (id, def) => { const o = (S.ui.fold || {})[id]; return o == null ? !!def : !!o; };
+  const fold = (id, title, body, def, attrs = '') => `<details class="card fold" data-fold="${id}" ${attrs} ${foldOpen(id, def) ? 'open' : ''}><summary><h2>${title}</h2><span class="fold-hint muted small no-print">${foldOpen(id, def) ? 'hide' : 'show'}</span></summary>${body}</details>`;
+  const foldBtns = '<div class="row no-print"><button class="btn" data-act="foldAll">Open all</button><button class="btn" data-act="foldNone">Close all</button></div>';
+  // Pick list: opts is [[value, label], ...]
+  const pick = (attr, opts, cur) => `<select ${attr}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const mLabel = m => String(m).replace('-', ' ');
+  const RELIEF = ['Field closed by TAU', 'TAU decision or instruction', 'Declared extreme weather event', 'Failed TAU asset'];
+  // Weight view shared by Model overview and Model: the average over the year, or one month
+  const wView = () => months().includes(S.ui.wView) ? S.ui.wView : 'avg';
+  const wAt = (c, k) => wView() === 'avg' ? C.avgWeight(c, k) : C.weightAt(c, months(), wView(), k);
+  const wPick = () => `<label class="field">Weights shown for${pick('data-wview', [['avg', 'Average over the contract year']].concat(months().map(m => [m, mLabel(m)])), wView())}</label>`;
   const kth = k => th(k.id.replace('KPI-', ''), shortName(k.id), `${k.id} ${k.name}: event score out of 100`);
 
   /* ---------- state ---------- */
@@ -387,18 +399,21 @@
   function vDeductions() {
     const c = cfg(), d = ydv(), mo = S.ui.month, Mx = C.month(c, d, months(), mo);
     const rows = (d.deductions || []).map((x, i) => ({ x, i })).filter(o => o.x.month === mo);
-    const opts = sel => M.kpis.map(k => `<optgroup label="${k.id} ${esc(k.name)}">${M.standards.filter(s => s.kpi === k.id && s.cat).map(s => `<option value="${s.ref}" ${s.ref === sel ? 'selected' : ''}>${s.ref} ${esc(s.name)} (cat ${s.cat}, ${C.points(c, s.ref)} pts)</option>`).join('')}</optgroup>`).join('') + `<optgroup label="Report only: Usage Cameras (not scored)">${M.standards.filter(s => s.kpi === 'Report only').map(s => `<option value="${s.ref}" ${s.ref === sel ? 'selected' : ''}>${s.ref} ${esc(s.name)}${s.critical ? ' (critical)' : ''}</option>`).join('')}</optgroup>`;
+    const kWith = M.kpis.filter(k => M.standards.some(s => s.kpi === k.id && s.cat));
+    const kOpts = cur => kWith.map(k => `<option value="${k.id}" ${k.id === cur ? 'selected' : ''}>${k.id} ${esc(k.name)}</option>`).join('') + `<option value="Report only" ${cur === 'Report only' ? 'selected' : ''}>Usage Cameras (report only, not scored)</option>`;
+    const sOpts = (kp, cur) => M.standards.filter(s => s.kpi === kp && (kp === 'Report only' || s.cat)).map(s => `<option value="${s.ref}" ${s.ref === cur ? 'selected' : ''}>${s.ref} ${esc(s.name)}${kp === 'Report only' ? (s.critical ? ' (critical)' : '') : ` (cat ${s.cat}, ${C.points(c, s.ref)} pts)`}</option>`).join('');
     const dRows = rows.map(({ x }) => { const s = C.STD[x.ref] || {};
-      return `<tr data-did="${x.id}"><td style="min-width:260px"><select data-d="ref">${opts(x.ref)}</select><select data-d="venue" aria-label="Venue" class="ded-venue">${VENUES.map(v => `<option value="${v.id}" ${v.id === vOf(x) ? 'selected' : ''}>${esc(v.short)}</option>`).join('')}</select><div class="small muted">${esc(s.link || '')}${s.critical ? ' · <span class="crit">CRITICAL</span>' : ''}</div></td>
+      return `<tr data-did="${x.id}"><td style="min-width:260px"><select data-d="kpi" aria-label="KPI" class="ded-kpi">${kOpts(s.kpi || '')}</select><select data-d="ref" aria-label="Standard">${sOpts(s.kpi || '', x.ref)}</select><select data-d="venue" aria-label="Venue" class="ded-venue">${VENUES.map(v => `<option value="${v.id}" ${v.id === vOf(x) ? 'selected' : ''}>${esc(v.short)}</option>`).join('')}</select><div class="small muted">${esc(s.link || '')}${s.critical ? ' · <span class="crit">CRITICAL</span>' : ''}</div></td>
         <td><input type="number" min="0" step="1" data-d="count" value="${esc(x.count)}" style="max-width:80px"></td>
         <td><label class="row small"><input type="checkbox" data-d="confirmed" ${x.confirmed ? 'checked' : ''}> Confirmed</label></td>
         <td class="num">${x.confirmed ? (Number(x.count) || 0) * C.points(c, x.ref) : '–'}</td>
         <td style="min-width:220px"><input type="text" data-d="note" value="${esc(x.note || '')}" style="width:100%"></td>
         <td><button class="btn danger" data-act="delDed">Remove</button></td></tr>`; }).join('');
     const kRows = M.kpis.map(k => { const r = Mx.kpi[k.id], na = ((d.notAssessed || {})[mo] || {})[k.id];
+      const naS = typeof na === 'string' ? na : '', naSel = RELIEF.includes(naS) ? naS : naS ? 'Other' : '', naTxt = naSel === 'Other' ? naS.replace(/^Other(: )?/, '') : '';
       return `<tr><td><span class="pill-k">${k.id}</span> ${esc(k.name)}</td><td class="num">${r.events}</td><td class="num">${f1(r.mean)}</td><td class="num">${r.ded ? '−' + r.ded : 0}</td>
         <td class="num"><b>${f1(r.result)}</b></td><td>${statusOf(r, c.pass[k.id], k, Mx)}</td>
-        <td><label class="row small"><input type="checkbox" data-na="${k.id}" ${na != null ? 'checked' : ''}> Not assessed</label>${na != null ? `<input type="text" data-nareason="${k.id}" value="${esc(na)}" placeholder="Relief reason (Part F)" style="width:100%;margin-top:4px">` : ''}</td></tr>`; }).join('');
+        <td><label class="row small"><input type="checkbox" data-na="${k.id}" ${na != null ? 'checked' : ''}> Not assessed</label>${na != null ? `<select data-narsel="${k.id}" aria-label="Relief reason (Part F)" style="width:100%;margin-top:4px"><option value="">Choose the relief reason</option>${RELIEF.map(x => `<option ${x === naSel ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="Other" ${naSel === 'Other' ? 'selected' : ''}>Other (describe)</option></select>${naSel === 'Other' ? `<input type="text" data-nareason="${k.id}" value="${esc(naTxt)}" placeholder="Describe the reason" style="width:100%;margin-top:4px">` : ''}` : ''}</td></tr>`; }).join('');
     // Year to date: every month from the start of the contract year to the month chosen
     const ms = months(), upto = ms.slice(0, ms.indexOf(mo) + 1), Ys = upto.map(m2 => C.month(c, d, ms, m2));
     const all = (d.deductions || []).filter(x => upto.includes(x.month));
@@ -423,33 +438,37 @@
     const key = { month: x => ms.indexOf(x.month), standard: x => x.ref, kpi: x => (C.STD[x.ref] || {}).kpi || '', points: x => ptsOf(x), status: x => x.confirmed ? 1 : 0 }[so.by] || (x => ms.indexOf(x.month));
     const sorted = all.slice().sort((a, b) => { const ka = key(a), kb = key(b); return (ka < kb ? -1 : ka > kb ? 1 : ms.indexOf(a.month) - ms.indexOf(b.month)) * so.dir; });
     const sth = (by, label) => `<th${by === 'points' ? ' class="num"' : ''}><button class="sortbtn" data-dsort="${by}" aria-label="Sort by ${label}">${label} <span aria-hidden="true">${so.by === by ? (so.dir > 0 ? '▲' : '▼') : '↕'}</span></button></th>`;
-    const allHtml = sorted.map(x => { const s2 = C.STD[x.ref] || {}; return `<tr><td style="white-space:nowrap"><button class="linkbtn" data-gomonth="${x.month}" title="Show this month">${esc(x.month)}</button></td>
+    const df = S.ui.dedF || {}, dfK = df.kpi || 'all', dfS = df.status || 'all';
+    const shown = sorted.filter(x => (dfK === 'all' || (C.STD[x.ref] || {}).kpi === dfK) && (dfS === 'all' || (dfS === 'confirmed') === !!x.confirmed));
+    const allHtml = shown.map(x => { const s2 = C.STD[x.ref] || {}; return `<tr><td style="white-space:nowrap"><button class="linkbtn" data-gomonth="${x.month}" title="Show this month">${esc(x.month)}</button></td>
       <td class="txt"><span class="pill-k">${esc(x.ref)}</span> ${esc(s2.name || '')}${s2.critical ? ' <span class="crit">CRITICAL</span>' : ''}</td><td><span class="pill-k">${esc(s2.kpi || '')}</span></td>
       <td>${esc(s2.cat || '')}</td><td class="num">${esc(x.count)}</td><td>${x.confirmed ? '<span class="status s-pass">Confirmed</span>' : '<span class="status s-warn">Not confirmed</span>'}</td>
       <td class="num">${x.confirmed ? ptsOf(x) : '–'}</td><td class="txt small">${esc(x.note || '')}</td></tr>`; }).join('');
-    const ytdCard = `<div class="card" id="dedYtd"><div class="flex-between"><h2>Year to date by month · ${esc(upto[0])} to ${esc(mo)}</h2><span class="muted small">Click a month to open it</span></div>
-      <p class="muted small">Deductions logged each month and their effect. Points are after the ${c.settings.capPerStandard}-point cap per standard. B = breaches (incidents, audits, monthly measured), D = late or incomplete, G = report only.</p>
+    const ytdCard = fold('mon-ytd', `Year to date by month · ${esc(mLabel(upto[0]))} to ${esc(mLabel(mo))}`, `
+      <p class="muted small">Deductions logged each month and their effect; click a month to open it. Points are after the ${c.settings.capPerStandard}-point cap per standard. B = breaches (incidents, audits, monthly measured), D = late or incomplete, G = report only.</p>
       <div class="tablebox"><table class="t"><thead><tr>${th('Month')}${th('Logged', 'Rows')}${th('Confirmed', 'By PR')}${th('Not confirmed', 'Do not count')}${th('B', 'Breaches')}${th('D', 'Late or incomplete')}${th('G', 'Report only')}${th('Points', 'Taken off')}${th('KPIs affected')}${th('Overall', 'Score')}${th('Abatement')}</tr></thead><tbody>${sumHtml}</tbody></table></div>
-      <details class="more"${S.ui.dedAllOpen ? ' open' : ''} data-dedall><summary>All deductions year to date (${all.length}), sortable</summary>
+      <details class="more"${S.ui.dedAllOpen ? ' open' : ''} data-dedall><summary>All deductions year to date (${shown.length === all.length ? all.length : shown.length + ' of ' + all.length}), sortable</summary>
+      <div class="pick"><label class="field">KPI${pick('data-dedf="kpi"', [['all', 'All KPIs']].concat(M.kpis.map(k => [k.id, k.id + ' ' + k.name]), [['Report only', 'Usage Cameras (report only)']]), dfK)}</label>
+        <label class="field">Status${pick('data-dedf="status"', [['all', 'Confirmed and not confirmed'], ['confirmed', 'Confirmed only'], ['open', 'Not confirmed only']], dfS)}</label></div>
       <div class="tablebox"><table class="t tl"><thead><tr>${sth('month', 'Month')}${sth('standard', 'Standard')}${sth('kpi', 'KPI')}<th>Cat</th><th class="num">Count</th>${sth('status', 'Status')}${sth('points', 'Points')}<th>Note</th></tr></thead>
-      <tbody>${allHtml || '<tr><td colspan="8" class="muted">No deductions logged this year so far.</td></tr>'}</tbody></table></div></details></div>`;
+      <tbody>${allHtml || `<tr><td colspan="8" class="muted">${all.length ? 'No deductions match these filters.' : 'No deductions logged this year so far.'}</td></tr>`}</tbody></table></div></details>`, false, 'id="dedYtd"');
     return `
-    <div class="head"><div><div class="label">${esc(S.ui.contractor)} · ${esc(mo)}</div><h1>Monthly deductions and relief</h1></div><div class="row"><a class="btn" href="#deductions" data-goytd="1">Year to date by month</a></div></div>
+    <div class="head"><div><div class="label">${esc(S.ui.contractor)} · ${esc(mo)}</div><h1>Monthly deductions and relief</h1></div><div class="row no-print"><a class="btn" href="#deductions" data-goytd="1">Year to date by month</a><button class="btn" data-act="foldAll">Open all</button><button class="btn" data-act="foldNone">Close all</button></div></div>
     <div class="card sticky-bar"><div class="row" style="gap:22px">
       <div><div class="label">Overall score</div><div class="big" style="font-size:1.8rem">${f1(Mx.overall)}</div></div>
       <div><div class="label">Fee paid</div><div><b>${Mx.feePct == null ? '–' : pc(Mx.feePct)}</b> · abatement ${money(Mx.abatement)}</div></div>
       <div>${Mx.rectification ? '<span class="status s-below">Rectification plan required</span>' : ''}${!Mx.reported ? `<span class="status s-na">${d.lastReported === 'none' ? 'No months reported yet' : `After the last month reported (${esc(d.lastReported)})`}; change it in Setup</span>` : ''}</div></div></div>
     ${howTo('monthly', `This page is where you <b>enter</b> everything for ${esc(mo)} that is not scored at an event. Event results are entered on the <a href="#events">Events</a> tab, and the full monthly report is on the <a href="#dashboard">Dashboard</a>.`, [
-      ['Log deductions', 'Click <b>Add deduction</b> in Step 1. Choose the standard, enter the count and a note, then tick Confirmed once the Principal\'s Representative agrees; only confirmed rows count.'],
-      ['Record any relief', 'In KPI results, tick Not assessed for a KPI covered by Part F relief (for example a field closed by TAU or a declared extreme weather event) and give the reason. Its weight moves to the other KPIs.'],
+      ['Log deductions', 'Click <b>Add deduction</b> in Step 1. Choose the KPI, then the standard, enter the count and a note, then tick Confirmed once the Principal\'s Representative agrees; only confirmed rows count.'],
+      ['Record any relief', 'In KPI results, tick Not assessed for a KPI covered by Part F relief (for example a field closed by TAU or a declared extreme weather event) and choose the reason from the list. Its weight moves to the other KPIs.'],
       ['Check the results', 'The KPI results table and the bar above update as you go: each KPI\'s mean event score less deductions, the overall score, the fee paid and whether a rectification plan is needed.'],
       ['Report', 'Go to the Dashboard to review the month and save the PDF report.']])}
-    <div class="card"><div class="flex-between"><h2>Step 1 · Deductions logged · ${esc(mo)}</h2><button class="btn primary" data-act="addDed">Add deduction</button></div><p class="muted small">One row per confirmed incident, audit breach, late or incomplete item, or monthly measured standard outside tolerance. Only rows confirmed by the Principal's Representative count. Each standard is capped at ${c.settings.capPerStandard} points a month.</p>
-      <div class="tablebox"><table class="t"><thead><tr><th>Standard</th><th>Count</th><th>Confirmed by PR</th><th class="num">Points</th><th>Note</th><th></th></tr></thead>
-      <tbody>${dRows || '<tr><td colspan="6" class="muted">No deductions this month. Click Add deduction to log one.</td></tr>'}</tbody></table></div></div>
+    ${fold('mon-ded', `Step 1 · Deductions logged · ${esc(mLabel(mo))} (${rows.length})`, `<div class="flex-between"><p class="muted small" style="flex:1 1 420px">One row per confirmed incident, audit breach, late or incomplete item, or monthly measured standard outside tolerance. Pick the KPI, then the standard. Only rows confirmed by the Principal's Representative count. Each standard is capped at ${c.settings.capPerStandard} points a month.</p><button class="btn primary" data-act="addDed">Add deduction</button></div>
+      <div class="tablebox"><table class="t"><thead><tr><th>KPI and standard</th><th>Count</th><th>Confirmed by PR</th><th class="num">Points</th><th>Note</th><th></th></tr></thead>
+      <tbody>${dRows || '<tr><td colspan="6" class="muted">No deductions this month. Click Add deduction to log one.</td></tr>'}</tbody></table></div>`, true)}
     ${ytdCard}
-    <div class="card"><h2>Steps 2 and 3 · KPI results and relief · ${esc(mo)}</h2><p class="muted small">Tick Not assessed for Part F relief (for example a field closed by TAU, a declared extreme weather event, or a failed TAU asset). That KPI's weight is reallocated to the KPIs assessed. A month with no event starts at ${c.settings.noEventScore}. A KPI with 0% weight this month (Setup, monthly weightings) shows Not scored this month.</p>
-      <div class="tablebox"><table class="t"><thead><tr>${th('KPI', 'Key performance indicator')}${th('Events', 'Scored this month')}${th('Mean event score', 'Average of the event scores, out of 100')}${th('Deductions', 'Confirmed points taken off (capped)')}${th('Result', 'Mean event score less deductions')}${th('Status', 'Result against the KPI pass mark')}${th('Relief', 'Part F: tick if not assessed')}</tr></thead><tbody>${kRows}</tbody></table></div></div>`;
+    ${fold('mon-kpi', `Steps 2 and 3 · KPI results and relief · ${esc(mLabel(mo))}`, `<p class="muted small">Tick Not assessed for Part F relief and choose the reason (for example a field closed by TAU, a declared extreme weather event, or a failed TAU asset). That KPI's weight is reallocated to the KPIs assessed. A month with no event starts at ${c.settings.noEventScore}. A KPI with 0% weight this month (Setup, monthly weightings) shows Not scored this month.</p>
+      <div class="tablebox"><table class="t"><thead><tr>${th('KPI', 'Key performance indicator')}${th('Events', 'Scored this month')}${th('Mean event score', 'Average of the event scores, out of 100')}${th('Deductions', 'Confirmed points taken off (capped)')}${th('Result', 'Mean event score less deductions')}${th('Status', 'Result against the KPI pass mark')}${th('Relief', 'Part F: tick if not assessed')}</tr></thead><tbody>${kRows}</tbody></table></div>`, true)}`;
   }
 
   /* ---------- bands ---------- */
@@ -489,26 +508,32 @@
 
   /* ---------- model ---------- */
   function vModel() {
-    const c = cfg(), f = S.ui.kfilter || 'all', q = (S.ui.q || '').toLowerCase();
-    const list = M.standards.filter(s => (f === 'all' || s.kpi === f || (f === 'critical' && s.critical) || (f === 'event' && s.event)) && (!q || (s.ref + ' ' + s.name + ' ' + (s.target || '')).toLowerCase().includes(q)));
-    const wTot = M.kpis.reduce((a, k) => a + C.avgWeight(c, k.id), 0);
+    const c = cfg(), q = (S.ui.q || '').toLowerCase(), ct = S.ui.kcat || 'all';
+    let f = S.ui.kfilter || 'all', ty = S.ui.ktype || 'all';
+    if (f === 'event' || f === 'critical') { ty = f; f = 'all'; }
+    const list = M.standards.filter(s => (f === 'all' || s.kpi === f) && (ty === 'all' || (ty === 'critical' && s.critical) || (ty === 'event' && s.event)) && (ct === 'all' || (ct === 'A' ? s.event : s.cat === ct)) && (!q || (s.ref + ' ' + s.name + ' ' + (s.target || '')).toLowerCase().includes(q)));
+    const wTot = M.kpis.reduce((a, k) => a + wAt(c, k.id), 0), wv = wView();
+    const filtered = f !== 'all' || ty !== 'all' || ct !== 'all' || q;
     return `
-    <div class="head"><div><div class="label">${esc(M.version)}</div><h1>Model reference</h1></div></div>
-    <div class="card"><h2>KPI scorecard (Part B)</h2><div class="tablebox"><table class="t kt"><thead><tr><th>KPI</th><th>Name</th><th>TS section</th><th class="num">Standards</th><th class="num">Event-scored</th><th class="num">Avg weight</th><th class="num">Pass</th></tr></thead><tbody>
-      ${M.kpis.map(k => `<tr><td><span class="pill-k">${k.id}</span></td><td>${esc(k.name)}</td><td>${String(k.ts).split(/,\s*/).map(n => `<a href="#spec" data-specsec="${esc(n)}" title="Open Technical Specification section ${esc(n)}">TS ${esc(n)}</a>`).join(', ')} ${esc(k.service)}</td><td class="num">${M.standards.filter(s => s.kpi === k.id).length}</td><td class="num">${M.standards.filter(s => s.kpi === k.id && s.event).length}</td><td class="num">${pc(C.avgWeight(c, k.id))}</td><td class="num">${c.pass[k.id]}</td></tr>`).join('')}
-      <tr class="sub"><td colspan="5">Total</td><td class="num">${pc(wTot)}</td><td></td></tr></tbody></table></div></div>
+    <div class="head"><div><div class="label">${esc(M.version)}</div><h1>Model reference</h1></div>${foldBtns}</div>
+    ${fold('mod-kpi', 'KPI scorecard (Part B)', `<div class="pick">${wPick()}</div><div class="tablebox"><table class="t kt"><thead><tr><th>KPI</th><th>Name</th><th>TS section</th><th class="num">Standards</th><th class="num">Event-scored</th><th class="num">${wv === 'avg' ? 'Avg weight' : 'Weight ' + esc(mLabel(wv))}</th><th class="num">Pass</th></tr></thead><tbody>
+      ${M.kpis.map(k => `<tr><td><span class="pill-k">${k.id}</span></td><td>${esc(k.name)}</td><td>${String(k.ts).split(/,\s*/).map(n => `<a href="#spec" data-specsec="${esc(n)}" title="Open Technical Specification section ${esc(n)}">TS ${esc(n)}</a>`).join(', ')} ${esc(k.service)}</td><td class="num">${M.standards.filter(s => s.kpi === k.id).length}</td><td class="num">${M.standards.filter(s => s.kpi === k.id && s.event).length}</td><td class="num">${wAt(c, k.id) ? pc(wAt(c, k.id)) : '<span class="muted">Not scored</span>'}</td><td class="num">${c.pass[k.id]}</td></tr>`).join('')}
+      <tr class="sub"><td colspan="5">Total</td><td class="num">${pc(wTot)}</td><td></td></tr></tbody></table></div>`, true)}
     <div class="grid">
-      <div class="card"><h2>Scoring (Part C)</h2><table class="t"><thead><tr><th>Cat.</th><th>Category</th><th class="num">Points</th></tr></thead><tbody>
+      ${fold('mod-scoring', 'Scoring (Part C)', `<table class="t"><thead><tr><th>Cat.</th><th>Category</th><th class="num">Points</th></tr></thead><tbody>
         ${Object.entries(M.categories).sort().map(([k, v]) => `<tr><td><b>${k}</b></td><td class="txt">${esc(v.name)}<div class="small muted">${esc(v.wording)}</div></td><td class="num">${k === 'A' ? c.settings.eventPoints + ' per fail' : c.categories[k]}</td></tr>`).join('')}</tbody></table>
-        <p class="muted small">KPI result = mean of the month's event scores (or ${c.settings.noEventScore} with no event) less confirmed deductions, capped at ${c.settings.capPerStandard} points per standard per month.</p></div>
-      <div class="card"><h2>Score to fee (Part D)</h2><table class="t"><thead><tr><th>Overall score</th><th>Fee paid</th><th>Other consequence</th></tr></thead><tbody>${M.scoreToFee.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        <p class="muted small">KPI result = mean of the month's event scores (or ${c.settings.noEventScore} with no event) less confirmed deductions, capped at ${c.settings.capPerStandard} points per standard per month.</p>`, false)}
+      ${fold('mod-fee', 'Score to fee (Part D)', `<table class="t"><thead><tr><th>Overall score</th><th>Fee paid</th><th>Other consequence</th></tr></thead><tbody>${M.scoreToFee.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`, false)}
     </div>
-    <div class="card"><h2>Escalation and incentive (Part F)</h2><table class="t"><thead><tr><th>Trigger</th><th>Step</th><th>Who acts</th></tr></thead><tbody>${M.escalation.map(r => `<tr>${r.map(x => `<td class="txt">${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    <div class="card"><div class="flex-between"><h2>Standards register (${list.length} of ${M.standards.length})</h2>
-      <div class="row"><select data-kfilter><option value="all">All KPIs</option><option value="event" ${f === 'event' ? 'selected' : ''}>Event-scored only</option><option value="critical" ${f === 'critical' ? 'selected' : ''}>Critical only</option><option value="Report only" ${f === 'Report only' ? 'selected' : ''}>Report only (Usage Cameras, not scored)</option>${M.kpis.map(k => `<option value="${k.id}" ${f === k.id ? 'selected' : ''}>${k.id} ${esc(k.name)}</option>`).join('')}</select>
-      <input type="text" data-q placeholder="Search standards" value="${esc(S.ui.q || '')}"></div></div>
+    ${fold('mod-esc', 'Escalation and incentive (Part F)', `<table class="t"><thead><tr><th>Trigger</th><th>Step</th><th>Who acts</th></tr></thead><tbody>${M.escalation.map(r => `<tr>${r.map(x => `<td class="txt">${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`, false)}
+    ${fold('mod-register', `Standards register (${list.length} of ${M.standards.length})`, `
+      <div class="pick"><label class="field">KPI<select data-kfilter><option value="all">All KPIs</option>${M.kpis.map(k => `<option value="${k.id}" ${f === k.id ? 'selected' : ''}>${k.id} ${esc(k.name)}</option>`).join('')}<option value="Report only" ${f === 'Report only' ? 'selected' : ''}>Report only (Usage Cameras, not scored)</option></select></label>
+      <label class="field">Type${pick('data-ktype', [['all', 'All standards'], ['event', 'Event-scored only'], ['critical', 'Critical only']], ty)}</label>
+      <label class="field">Category${pick('data-kcat', [['all', 'All categories']].concat(Object.entries(M.categories).sort().map(([k, v]) => [k, k + ' · ' + v.name])), ct)}</label>
+      <label class="field">Search<input type="text" data-q placeholder="Search standards" value="${esc(S.ui.q || '')}"></label>
+      ${filtered ? '<button class="btn" data-act="kclear">Clear filters</button>' : ''}</div>
       <div class="tablebox"><table class="t"><thead><tr><th>Std</th><th>Standard and target</th><th>KPI link</th><th>Cat.</th><th class="num">Points</th></tr></thead><tbody>
-      ${list.map(s => `<tr><td><span class="pill-k">${s.ref}</span>${s.critical ? '<div class="crit">CRITICAL</div>' : ''}</td><td class="txt"><b>${esc(s.name)}</b><div class="small">${esc(s.target || '')}</div><details><summary>Measurement</summary><dl class="info"><dt>Applies</dt><dd>${esc(s.applies || '')}</dd><dt>Method</dt><dd>${esc(s.measure || '')}</dd><dt>By</dt><dd>${esc(s.by || '')}</dd></dl></details></td><td class="small">${esc(s.link)}${specSecOfStd(s.ref) ? `<div><a href="#spec" data-specstd="${esc(s.ref)}" class="no-print">Read in spec</a></div>` : ''}</td><td>${s.event ? 'A' + (s.cat ? ' + ' + s.cat : '') : esc(s.cat)}</td><td class="num">${s.event ? c.settings.eventPoints : ''}${s.event && s.cat ? ' / ' : ''}${s.cat ? C.points(c, s.ref) : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+      ${list.map(s => `<tr><td><span class="pill-k">${s.ref}</span>${s.critical ? '<div class="crit">CRITICAL</div>' : ''}</td><td class="txt"><b>${esc(s.name)}</b><div class="small">${esc(s.target || '')}</div><details><summary>Measurement</summary><dl class="info"><dt>Applies</dt><dd>${esc(s.applies || '')}</dd><dt>Method</dt><dd>${esc(s.measure || '')}</dd><dt>By</dt><dd>${esc(s.by || '')}</dd></dl></details></td><td class="small">${esc(s.link)}${specSecOfStd(s.ref) ? `<div><a href="#spec" data-specstd="${esc(s.ref)}" class="no-print">Read in spec</a></div>` : ''}</td><td>${s.event ? 'A' + (s.cat ? ' + ' + s.cat : '') : esc(s.cat)}</td><td class="num">${s.event ? c.settings.eventPoints : ''}${s.event && s.cat ? ' / ' : ''}${s.cat ? C.points(c, s.ref) : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No standards match these filters.</td></tr>'}</tbody></table></div>`, true)}`;
   }
 
   /* ---------- overview: the model in plain English ---------- */
@@ -521,11 +546,12 @@
       ['Surface between events', 'Keeping the surface healthy through the season', ['KPI-I', 'KPI-N', 'KPI-V', 'KPI-C']],
       ['Support services', 'Treatments and equipment', ['KPI-T', 'KPI-G']],
       ['Gardens and hard surfaces', 'Precinct presentation, cleanliness and safety', ['KPI-GD', 'KPI-HS']]];
-    const maxW = Math.max(...M.kpis.map(k => W(k.id)), 1);
+    const Wv = k => Math.round(wAt(c, k) * 1000) / 10, wv = wView();
+    const maxW = Math.max(...M.kpis.map(k => Wv(k.id)), 1);
     const coreW = Math.round((M.coreShare ? M.coreShare.kpis : M.kpis.map(k => k.id)).reduce((a, k) => a + W(k), 0) * 10) / 10;
     const weightBars = groups.map(([g, sub, ks]) => `
-      <div class="ov-wgroup"><div class="ov-wg-head"><b>${g}</b><span class="muted small">${sub}</span><span class="ov-wg-tot">${Math.round(ks.reduce((a, k) => a + W(k), 0) * 10) / 10}%</span></div>
-      ${ks.map(k => `<div class="ov-wbar"><span class="pill-k">${k}</span><span class="ov-wname">${esc(KPI[k].name)}</span><span class="ov-wtrack"><span style="width:${W(k) / maxW * 100}%"></span></span><span class="num">${W(k)}%</span></div>`).join('')}</div>`).join('');
+      <div class="ov-wgroup"><div class="ov-wg-head"><b>${g}</b><span class="muted small">${sub}</span><span class="ov-wg-tot">${Math.round(ks.reduce((a, k) => a + Wv(k), 0) * 10) / 10}%</span></div>
+      ${ks.map(k => `<div class="ov-wbar"><span class="pill-k">${k}</span><span class="ov-wname">${esc(KPI[k].name)}</span><span class="ov-wtrack"><span style="width:${Wv(k) / maxW * 100}%"></span></span><span class="num">${Wv(k) ? Wv(k) + '%' : 'Not scored'}</span></div>`).join('')}</div>`).join('');
 
     // score to fee step chart (SVG): x = score 60..100, y = fee 80..100%
     const x = s => 40 + (s - 60) / 40 * 520, y = f => 20 + (100 - f) / 20 * 160;
@@ -563,19 +589,20 @@
 
     // live example from the current data
     const Y = C.year(c, ydv(), months()), m = Y.months.find(z => z.month === S.ui.month) || Y.months[0];
-    const mK = m.kpi['KPI-M'];
-    const example = m.overall == null ? '' : `
-      <div class="card"><h2>A worked example from ${esc(S.ui.contractor)}, ${esc(m.month)}</h2>
-        <ol class="ov-ex">
-          <li>Mowing (KPI-M) was checked at ${mK.events} event${mK.events === 1 ? '' : 's'} this month, averaging an event score of <b>${f1(mK.mean)}</b>.</li>
-          <li>${mK.ded ? `Confirmed monthly deductions took off <b>${mK.ded}</b> points` : 'There were no confirmed mowing deductions'}, so KPI-M scored <b>${f1(mK.result)}</b>${mK.below ? `, below its pass mark of ${c.pass['KPI-M']}` : ''}.</li>
+    const exK = KPI[S.ui.exKpi] ? S.ui.exKpi : 'KPI-M', mK = m.kpi[exK], exN = shortName(exK);
+    const example = fold('ov-example', `A worked example from ${esc(S.ui.contractor)}`, `
+        <div class="pick"><label class="field">Month${pick('data-pagemonth', Y.months.map(z => [z.month, mLabel(z.month) + (z.overall == null ? ' (not reported)' : '')]), m.month)}</label>
+          <label class="field">KPI to follow${pick('data-exkpi', M.kpis.map(k => [k.id, k.id + ' ' + k.name]), exK)}</label></div>
+        ${m.overall == null ? `<p class="muted">${esc(mLabel(m.month))} has not been reported yet, so there is nothing to work through. Choose another month.</p>` : `<ol class="ov-ex">
+          ${mK.result == null ? `<li>${esc(exN)} (${exK}) was not scored in ${esc(mLabel(m.month))}: ${mK.notAssessed ? 'it was not assessed under Part F relief, so its weight moved to the other KPIs' : 'its weight is 0% this month'}.</li>` : `<li>${esc(exN)} (${exK}) was checked at ${mK.events} event${mK.events === 1 ? '' : 's'} this month${mK.events ? `, averaging an event score of <b>${f1(mK.mean)}</b>` : `, so it started at <b>${f1(mK.mean)}</b>`}.</li>
+          <li>${mK.ded ? `Confirmed monthly deductions took off <b>${mK.ded}</b> points` : `There were no confirmed ${esc(exN.toLowerCase())} deductions`}, so ${exK} scored <b>${f1(mK.result)}</b>${mK.below ? `, below its pass mark of ${c.pass[exK]}` : ''}.</li>`}
           <li>The ${M.kpis.length} KPI results, weighted, give an overall score of <b>${f1(m.overall)}</b>.</li>
           <li>${m.feePct >= 1 ? 'That is at or above ' + st.passThreshold + ', so the full fee is paid' : `That is ${Math.floor(st.passThreshold - m.overall + 1e-9)} full point${Math.floor(st.passThreshold - m.overall + 1e-9) === 1 ? '' : 's'} below ${st.passThreshold}, so <b>${pc(m.feePct)}</b> of the fee is paid (${money(m.abatement)} abatement)`}.</li>
           <li>${m.rectification ? `A rectification plan is required because ${[m.eventFailure ? 'an event standard failed' : '', m.critical.length ? 'a critical standard failed' : '', m.consecutive >= st.rectificationMonths ? 'the score has been below ' + st.passThreshold + ' for ' + m.consecutive + ' months in a row' : ''].filter(Boolean).join(' and ')}.` : 'No rectification plan is needed this month.'}</li>
-        </ol><p class="muted small">Change the month in the Dashboard to see another month worked through.${S.sample ? ' These are sample results, not a real assessment.' : ''}</p></div>`;
+        </ol>`}${S.sample ? '<p class="muted small">These are sample results, not a real assessment.</p>' : ''}`, true);
 
     return `
-    <div class="head"><div><div class="label">Schedule 1 Performance Model, in plain English</div><h1>Model overview</h1></div></div>
+    <div class="head"><div><div class="label">Schedule 1 Performance Model, in plain English</div><h1>Model overview</h1></div>${foldBtns}</div>
     <div class="card ov-lead"><p>TAU pays the contractor a fixed monthly fee for the condition of the stadium surface and the services around it, not for how many times the field is mown or treated. Each month the contractor's work is checked against the standards in the Technical Specification, turned into a single score out of 100, and that score decides how much of the fee is paid and whether anything needs fixing.</p></div>
     <div class="ov-cards">
       <div class="card"><div class="label">Pay for outcomes</div><p>The specification says what a good result looks like. How the contractor gets there is up to them, set out in their Maintenance &amp; Operations Plan.</p></div>
@@ -601,7 +628,7 @@
         <div class="ov-note n3"><b>Relief.</b> Months or KPIs affected by TAU decisions, closures or declared extreme weather are not assessed.</div>
       </div></div>
 
-    <div class="card"><h2>How one KPI is scored</h2><p class="muted small">Every service area has one KPI. Two kinds of evidence feed it.</p>
+    ${fold('ov-kpi', 'How one KPI is scored', `<p class="muted small">Every service area has one KPI. Two kinds of evidence feed it.</p>
       <div class="ov-kpi">
         <div class="ov-src"><div class="label">At every event</div><b>Readiness sign-off</b><p>${nEv} standards are checked jointly before kick-off. Each KPI starts each event at 100 and loses ${st.eventPoints} for every standard that fails. A problem fixed before kick-off still counts.</p>
           <div class="ov-mini"><span>Event 1: <b>80</b></span><span>Event 2: <b>100</b></span><span>Average: <b>90</b></span></div></div>
@@ -610,28 +637,28 @@
           <div class="ov-mini"><span>Late report: <b>5</b></span></div></div>
         <div class="ov-op" aria-hidden="true">=</div>
         <div class="ov-src ov-res"><div class="label">KPI result</div><b class="ov-big">85</b><p>Pass mark ${st.passThreshold}. With no event in the month the KPI starts at ${st.noEventScore}.</p></div>
-      </div></div>
+      </div>`, false)}
 
-    <div class="card"><h2>Which service areas count most</h2><p class="muted small">Average weight of each KPI over the contract year. Weights are set month by month in Setup (each month totals 100%), so seasonal work such as renovations only counts in the months it is planned. Usage Cameras are reported, not scored.</p>
-      <div class="ov-weights">${weightBars}</div></div>
+    ${fold('ov-weights', 'Which service areas count most', `<div class="pick">${wPick()}</div><p class="muted small">${wv === 'avg' ? 'Average weight of each KPI over the contract year.' : 'Weight of each KPI in ' + esc(mLabel(wv)) + '.'} Weights are set month by month in Setup (each month totals 100%), so seasonal work such as renovations only counts in the months it is planned. Usage Cameras are reported, not scored.</p>
+      <div class="ov-weights">${weightBars}</div>`, false)}
 
     <div class="grid">
-      <div class="card"><h2>How the score sets the fee</h2><p class="muted small">At ${st.passThreshold} or above the full fee is paid. Below ${st.passThreshold} the fee drops ${pc(st.abatementPerPoint)} for each full point, but never by more than ${pc(st.abatementCap)}.</p>${feeSvg}</div>
-      <div class="card"><h2>What happens when performance slips</h2><p class="muted small">Each step up the ladder is more serious. Nine months at ${st.incentiveScore} or above, with improving turf condition, releases an incentive instead.</p>${escSvg}</div>
+      ${fold('ov-fee', 'How the score sets the fee', `<p class="muted small">At ${st.passThreshold} or above the full fee is paid. Below ${st.passThreshold} the fee drops ${pc(st.abatementPerPoint)} for each full point, but never by more than ${pc(st.abatementCap)}.</p>${feeSvg}`, false)}
+      ${fold('ov-esc', 'What happens when performance slips', `<p class="muted small">Each step up the ladder is more serious. Nine months at ${st.incentiveScore} or above, with improving turf condition, releases an incentive instead.</p>${escSvg}`, false)}
     </div>
 
-    <div class="card"><h2>Quantities are settled once a year</h2><p class="muted small">For mowing, line marking, goal post changeovers, peaking programmes, repairs, treatments and event attendance, the contractor declares a minimum and maximum at tender. Cutting more because of growth or weather is the contractor's risk; extra work TAU causes is paid.</p>${bandSvg}</div>
+    ${fold('ov-bands', 'Quantities are settled once a year', `<p class="muted small">For mowing, line marking, goal post changeovers, peaking programmes, repairs, treatments and event attendance, the contractor declares a minimum and maximum at tender. Cutting more because of growth or weather is the contractor's risk; extra work TAU causes is paid.</p>${bandSvg}`, false)}
 
     ${example}
 
-    <div class="card"><h2>The monthly routine</h2>
+    ${fold('ov-routine', 'The monthly routine', `
       <ol class="ov-cycle">
         <li><b>Before each event</b><span>Contractor and the Principal's Representative complete the readiness sign-off (Events tab).</span></li>
         <li><b>During the month</b><span>Incidents, audit breaches and late items are logged and confirmed (Monthly tab).</span></li>
         <li><b>By the 5th working day</b><span>Contractor submits the monthly report; set the last month reported in Setup.</span></li>
         <li><b>Within 5 working days</b><span>The Principal's Representative verifies, applies any relief and certifies the fee (Dashboard, Save as PDF).</span></li>
         <li><b>Once a year</b><span>Bands reconciled, incentive tested, weightings and targets reviewed in time for the 30 September budget reports.</span></li>
-      </ol></div>`;
+      </ol>`, false)}`;
   }
 
   /* ---------- setup ---------- */
@@ -639,39 +666,52 @@
     const c = cfg(), d = yd(), st = c.settings, y = yearObj();
     const num = (k, label, step = 1, pct) => `<label class="field">${label}<input type="number" step="${step}" data-setv="${k}" data-pct="${pct ? 1 : ''}" value="${pct ? +(st[k] * 100).toFixed(2) : st[k]}"></label>`;
     const wTot = M.kpis.reduce((a, k) => a + (c.weights[k.id] || 0), 0);
+    const [sm, sy] = y.months[0].split('-'), smi = MN.indexOf(sm);
+    const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const mwv = S.ui.mwView != null && y.months[+S.ui.mwView] ? +S.ui.mwView : 'all';
+    const mTot = i => M.kpis.reduce((a, k) => a + (c.mweights[k.id][i] || 0), 0);
+    const mwIn = (k, i) => `<input type="number" step="0.1" min="0" style="width:${mwv === 'all' ? 58 : 90}px" data-mw="${k.id}|${i}" value="${+((c.mweights[k.id][i] || 0) * 100).toFixed(2)}" aria-label="${k.id} weight ${esc(mLabel(y.months[i]))} (%)">`;
+    const pIn = k => `<input type="number" step="1" style="width:${mwv === 'all' ? 52 : 90}px" data-p="${k.id}" value="${c.pass[k.id]}" aria-label="${k.id} pass mark">`;
+    const warn = t => Math.abs(t - 1) > 1e-6 ? ' <span class="warn-note">≠100%</span>' : '';
+    const mwTable = mwv === 'all' ? `<table class="t"><thead><tr><th>KPI</th>${y.months.map(m => `<th class="num">${m.replace('-20', ' ')}</th>`).join('')}<th class="num">Pass</th></tr></thead><tbody>
+      ${M.kpis.map(k => `<tr><td><span class="pill-k">${k.id}</span></td>${y.months.map((m, i) => `<td>${mwIn(k, i)}</td>`).join('')}<td>${pIn(k)}</td></tr>`).join('')}
+      <tr class="sub"><td>Total</td>${y.months.map((m, i) => `<td class="num">${pc(mTot(i))}${warn(mTot(i))}</td>`).join('')}<td></td></tr></tbody></table>`
+      : `<table class="t" style="max-width:640px"><thead><tr><th>KPI</th><th>Name</th><th>Weight ${esc(mLabel(y.months[mwv]))} (%)</th><th>Pass</th></tr></thead><tbody>
+      ${M.kpis.map(k => `<tr><td><span class="pill-k">${k.id}</span></td><td>${esc(k.name)}</td><td>${mwIn(k, mwv)}</td><td>${pIn(k)}</td></tr>`).join('')}
+      <tr class="sub"><td colspan="2">Total</td><td class="num">${pc(mTot(mwv))}${warn(mTot(mwv))}</td><td></td></tr></tbody></table>`;
+    const badMonths = y.months.filter((m, i) => Math.abs(mTot(i) - 1) > 1e-6);
     return `
-    <div class="head"><h1>Setup</h1></div>
-    ${howTo('setup', 'This page holds the <b>settings</b> for this browser. Most are set once at the start of the contract; the one to update every month is Last month reported.', [
+    <div class="head"><h1>Setup</h1>${foldBtns}</div>
+    ${howTo('setup', 'This page holds the <b>settings</b> for this browser. Most are set once at the start of the contract; the one to update every month is Last month reported. Click a heading to open or close its section.', [
       ['Set up the contract', 'Rename the sample contractor to the appointed contractor and check the contract year and its first month.'],
       ['Each month', 'Set <b>Last month reported</b> to the month just assessed, so later months stay blank and do not count. Tick Condition trends improving when that is confirmed (for the incentive).'],
       ['Settings and weightings', 'Fee, scoring settings and the KPI weightings by month follow Schedule 1 and the Calculation Sheet V4. Change them only if the contract changes; Restore model settings puts them back.'],
       ['Back up and share', 'Results are kept in this browser only. Export a backup each month, and send the file to anyone who needs the results; they use Import backup.']])}
-    <div class="card"><h2>Contractor</h2><div class="row" style="margin-top:10px">${S.contractors.map((s, i) => `<input type="text" data-con="${i}" value="${esc(s)}" aria-label="Contractor ${i + 1}">`).join('')}
-      <button class="btn" data-act="addContractor">Add contractor</button></div>
-      <p class="muted small">${esc(SAMPLE.contractor)} is the sample contractor. Rename it to the appointed contractor before recording real results.</p></div>
-    <div class="card"><h2>${esc(y.name)} reporting</h2><div class="kv" style="margin-top:10px">
+    ${fold('set-report', `${esc(y.name)} reporting`, `<div class="kv">
+      <label class="field">Last month reported<select data-last><option value="none" ${d.lastReported === 'none' ? 'selected' : ''}>None yet</option><option value="" ${!d.lastReported ? 'selected' : ''}>All months</option>${y.months.map(m => `<option value="${m}" ${m === d.lastReported ? 'selected' : ''}>${mLabel(m)}</option>`).join('')}</select></label>
+      <label class="field">Condition trends (for the incentive)${pick('data-trends', [['0', 'Not confirmed as improving'], ['1', 'Improving (confirmed)']], d.trendsImproving ? '1' : '0')}</label>
       <label class="field">Year name<input type="text" data-yname value="${esc(y.name)}"></label>
-      <label class="field">First month of the contract year<input type="month" data-ystart value="${(() => { const [mm, yy] = y.months[0].split('-'); return yy + '-' + String(MN.indexOf(mm) + 1).padStart(2, '0'); })()}"></label>
-      <label class="field">Last month reported<select data-last><option value="none" ${d.lastReported === 'none' ? 'selected' : ''}>None yet</option><option value="" ${!d.lastReported ? 'selected' : ''}>All months</option>${y.months.map(m => `<option ${m === d.lastReported ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
-      <label class="row small"><input type="checkbox" data-trends ${d.trendsImproving ? 'checked' : ''}> Condition trends improving (manual check for the incentive)</label></div>
+      <div class="field">First month of the contract year<div class="row" style="gap:6px;flex-wrap:nowrap">${pick('data-ystartm aria-label="First month"', FULL.map((n, i) => [i, n]), smi)}${pick('data-ystarty aria-label="Year of the first month"', Array.from({ length: 9 }, (_, i) => +sy - 2 + i).map(v => [v, v]), sy)}</div></div></div>
       <p class="muted small">Months after the last month reported are left blank, so they do not score ${st.noEventScore} by default or count towards the incentive.</p>
-      <div class="row"><button class="btn" data-act="addYear">Add next contract year</button></div></div>
-    <div class="card"><h2>Fee and score settings (Part D)</h2><div class="kv" style="margin-top:10px">
+      <div class="row"><button class="btn" data-act="addYear">Add next contract year</button></div>`, true)}
+    ${fold('set-con', 'Contractor', `<div class="row">${S.contractors.map((s, i) => `<input type="text" data-con="${i}" value="${esc(s)}" aria-label="Contractor ${i + 1}">`).join('')}
+      <button class="btn" data-act="addContractor">Add contractor</button></div>
+      <p class="muted small">${esc(SAMPLE.contractor)} is the sample contractor. Rename it to the appointed contractor before recording real results.</p>`, false)}
+    ${fold('set-fee', 'Fee and score settings (Part D)', `<div class="kv">
       ${num('monthlyFee', 'Monthly performance fee (NZD)', 100)}${num('passThreshold', 'Pass threshold')}${num('abatementPerPoint', 'Abatement per point (%)', 0.1, 1)}${num('abatementCap', 'Abatement cap (%)', 1, 1)}
-      ${num('incentiveScore', 'Incentive score')}${num('incentiveMonths', 'Incentive months')}${num('rectificationMonths', 'Consecutive months below before a plan')}</div></div>
-    <div class="card"><h2>Scoring settings (Part C)</h2><div class="kv" style="margin-top:10px">
+      ${num('incentiveScore', 'Incentive score')}${num('incentiveMonths', 'Incentive months')}${num('rectificationMonths', 'Consecutive months below before a plan')}</div>`, false)}
+    ${fold('set-score', 'Scoring settings (Part C)', `<div class="kv">
       ${num('eventPoints', 'Points per failed event standard (A)')}${num('capPerStandard', 'Cap per standard per month')}${num('noEventScore', 'Score for a month with no event')}${num('creditShare', 'Band credit share when all standards met (%)', 5, 1)}
-      ${Object.entries(M.categories).filter(([k]) => k !== 'A').sort().map(([k, v]) => `<label class="field">Category ${k}: ${esc(v.name)}<input type="number" step="1" data-cat="${k}" value="${c.categories[k]}"></label>`).join('')}</div></div>
-    <div class="card"><h2>KPI weightings by month (Part B)</h2><p class="muted small">Each KPI's weight in each month, in %. A KPI at 0% is not scored that month. Each month should total 100%; if it does not, the score uses the weights entered as shares of their total.</p><div class="tablebox"><table class="t"><thead><tr><th>KPI</th>${y.months.map(m => `<th class="num">${m.replace('-20', ' ')}</th>`).join('')}<th class="num">Pass</th></tr></thead><tbody>
-      ${M.kpis.map(k => `<tr><td><span class="pill-k">${k.id}</span></td>${y.months.map((m, i) => `<td><input type="number" step="0.1" min="0" style="width:58px" data-mw="${k.id}|${i}" value="${+((c.mweights[k.id][i] || 0) * 100).toFixed(2)}"></td>`).join('')}<td><input type="number" step="1" style="width:52px" data-p="${k.id}" value="${c.pass[k.id]}"></td></tr>`).join('')}
-      <tr class="sub"><td>Total</td>${y.months.map((m, i) => { const t = M.kpis.reduce((a, k) => a + (c.mweights[k.id][i] || 0), 0); return `<td class="num">${pc(t)}${Math.abs(t - 1) > 1e-6 ? ' <span class="warn-note">≠100%</span>' : ''}</td>`; }).join('')}<td></td></tr></tbody></table></div>
-      <div class="row" style="margin-top:10px"><button class="btn" data-act="resetSettings">Restore model settings</button></div></div>
-    <div class="card"><h2>Data</h2><p class="muted small">Results are saved in this browser only and are not uploaded to Netlify. Export a backup file to share with a colleague or move to another computer, then import it there.</p>
+      ${Object.entries(M.categories).filter(([k]) => k !== 'A').sort().map(([k, v]) => `<label class="field">Category ${k}: ${esc(v.name)}<input type="number" step="1" data-cat="${k}" value="${c.categories[k]}"></label>`).join('')}</div>`, false)}
+    ${fold('set-weights', `KPI weightings by month (Part B)${badMonths.length ? ' <span class="warn-note">check totals</span>' : ''}`, `<div class="pick"><label class="field">Show${pick('data-mwview', [['all', 'All months (grid)']].concat(y.months.map((m, i) => [i, mLabel(m) + (Math.abs(mTot(i) - 1) > 1e-6 ? ' (≠100%)' : '')])), mwv)}</label></div>
+      <p class="muted small">Each KPI's weight in each month, in %. A KPI at 0% is not scored that month. Each month should total 100%; if it does not, the score uses the weights entered as shares of their total. Choose one month to edit it as a simple list.</p><div class="tablebox">${mwTable}</div>
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="resetSettings">Restore model settings</button></div>`, false)}
+    ${fold('set-data', 'Data', `<p class="muted small">Results are saved in this browser only and are not uploaded to Netlify. Export a backup file to share with a colleague or move to another computer, then import it there.</p>
       <div class="row"><button class="btn primary" data-act="exportXlsx">Export to Excel</button><button class="btn" data-act="exportJson">Export backup (JSON)</button>
       <button class="btn" data-act="importJson">Import backup</button><input id="importFile" type="file" accept=".json" hidden>
-      <button class="btn danger" data-act="reset">Clear all data</button></div></div>
-    <div class="card"><h2>Sample data</h2><p class="muted small">Fill ${esc(SAMPLE.contractor)} with illustrative events, deductions and band rates for July to October 2026 to see how the dashboard, charts and PDF report work. This replaces any results saved in this browser.</p>
-      <div class="row"><button class="btn" data-act="sample">Load sample data</button></div></div>`;
+      <button class="btn danger" data-act="reset">Clear all data</button></div>`, false)}
+    ${fold('set-sample', 'Sample data', `<p class="muted small">Fill ${esc(SAMPLE.contractor)} with illustrative events, deductions and band rates for July to October 2026 to see how the dashboard, charts and PDF report work. This replaces any results saved in this browser.</p>
+      <div class="row"><button class="btn" data-act="sample">Load sample data</button></div>`, false)}`;
   }
 
   /* ---------- PDF ---------- */
@@ -1658,16 +1698,18 @@
       dirty(); save(); route(true); return; }
     if (t.dataset.dsort) { e.preventDefault(); const so = S.ui.dedSort || { by: 'month', dir: -1 }; S.ui.dedSort = so.by === t.dataset.dsort ? { by: so.by, dir: -so.dir } : { by: t.dataset.dsort, dir: t.dataset.dsort === 'standard' || t.dataset.dsort === 'kpi' ? 1 : -1 }; S.ui.dedAllOpen = true; save(); route(true); return; }
     if (t.dataset.gomonth) { e.preventDefault(); S.ui.month = t.dataset.gomonth; save(); route(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    if (t.dataset.goytd) { e.preventDefault(); const el = document.getElementById('dedYtd'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (t.dataset.goytd) { e.preventDefault(); const el = document.getElementById('dedYtd'); if (el) el.open = true; if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (t.dataset.docgo != null) { e.preventDefault(); const [id, key, j] = t.dataset.docgo.split('|'); docGo(id, key || '', j == null || j === '' ? null : j, !!t.dataset.fromhits); return; }
     if (t.dataset.docsearch) { e.preventDefault(); const from = docSt($('#docQ').dataset.doc).q, st = docSt(t.dataset.docsearch); st.q = from; st.hl = ''; save(); location.hash = '#' + t.dataset.docsearch; return; }
-    if (t.dataset.stdgo) { e.preventDefault(); S.ui.kfilter = 'all'; S.ui.q = t.dataset.stdgo; save(); location.hash = '#model'; return; }
-    if (t.dataset.kpigo) { e.preventDefault(); S.ui.kfilter = t.dataset.kpigo; S.ui.q = ''; save(); location.hash = '#model'; return; }
+    if (t.dataset.stdgo) { e.preventDefault(); S.ui.kfilter = 'all'; S.ui.ktype = 'all'; S.ui.kcat = 'all'; S.ui.fold = { ...(S.ui.fold || {}), 'mod-register': true }; S.ui.q = t.dataset.stdgo; save(); location.hash = '#model'; return; }
+    if (t.dataset.kpigo) { e.preventDefault(); S.ui.kfilter = t.dataset.kpigo; S.ui.ktype = 'all'; S.ui.kcat = 'all'; S.ui.fold = { ...(S.ui.fold || {}), 'mod-register': true }; S.ui.q = ''; save(); location.hash = '#model'; return; }
     if (t.dataset.specstd) { e.preventDefault(); const ref = t.dataset.specstd; docGo('spec', specSecOfStd(ref), 'spec-std-' + ref); return; }
     if (t.dataset.specsec) { e.preventDefault(); docGo('spec', t.dataset.specsec, null); return; }
     if (t.dataset.helpgo) { e.preventDefault(); const el = document.getElementById(t.dataset.helpgo === 'ask' ? 'ask' : 'help-' + t.dataset.helpgo); if (el) { if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('help-flash'); setTimeout(() => el.classList.remove('help-flash'), 1500); } return; }
     const act = t.dataset.act; if (!act) return;
     const d = yd();
+    if (act === 'foldAll' || act === 'foldNone') { S.ui.fold = S.ui.fold || {}; document.querySelectorAll('details[data-fold]').forEach(x => { S.ui.fold[x.dataset.fold] = act === 'foldAll'; }); save(); route(true); return; }
+    if (act === 'kclear') { S.ui.kfilter = 'all'; S.ui.ktype = 'all'; S.ui.kcat = 'all'; S.ui.q = ''; save(); route(true); return; }
     if (act === 'toList') { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     if (act === 'dashMonth' || act === 'dashYtd') { S.ui.dashView = act === 'dashYtd' ? 'ytd' : 'month'; save(); route(true); return; }
     if (act === 'chartBar' || act === 'chartLine') { S.ui.scoreChart = act === 'chartLine' ? 'line' : 'bar'; save(); route(true); return; }
@@ -1703,7 +1745,7 @@
     if (t.matches('[data-evnote]')) { const ev = curEvent(), ref = t.closest('[data-ref]').dataset.ref; ev.results[ref].note = t.value; save(); }
     else if (t.matches('[data-ev="name"], [data-ev="signedBy"]')) { curEvent()[t.dataset.ev] = t.value; dirty(); save(); }
     else if (t.matches('[data-d="note"]')) { const x = d.deductions.find(x => x.id === t.closest('[data-did]').dataset.did); x.note = t.value; save(); }
-    else if (t.matches('[data-nareason]')) { d.notAssessed[S.ui.month][t.dataset.nareason] = t.value; save(); }
+    else if (t.matches('[data-nareason]')) { d.notAssessed[S.ui.month][t.dataset.nareason] = t.value ? 'Other: ' + t.value : 'Other'; save(); }
     else if (t.matches('[data-con]')) { const i = +t.dataset.con, old = S.contractors[i]; S.contractors[i] = t.value; if (S.data[old]) { S.data[t.value] = S.data[old]; delete S.data[old]; } if (S.ui.contractor === old) S.ui.contractor = t.value; save(); renderCtx(); }
     else if (t.matches('[data-yname]')) { yearObj().name = t.value; save(); renderCtx(); }
   });
@@ -1718,16 +1760,24 @@
     else if (t.id === 'venueSel') { S.ui.venue = t.value; S.ui.event = null; save(); route(); }
     else if (t.matches('[data-ev="firstAfterRenovation"]')) { curEvent().firstAfterRenovation = t.checked; dirty(); save(); route(true); }
     else if (t.matches('[data-d]') && t.dataset.d !== 'note') { const x = d.deductions.find(x => x.id === t.closest('[data-did]').dataset.did);
-      if (t.dataset.d === 'confirmed') x.confirmed = t.checked; else if (t.dataset.d === 'count') x.count = num(t.value); else if (t.dataset.d === 'venue') x.venue = t.value; else x.ref = t.value; dirty(); save(); route(true); }
+      if (t.dataset.d === 'confirmed') x.confirmed = t.checked; else if (t.dataset.d === 'count') x.count = num(t.value); else if (t.dataset.d === 'venue') x.venue = t.value; else if (t.dataset.d === 'kpi') { const s1 = M.standards.find(s => s.kpi === t.value && (t.value === 'Report only' || s.cat)); if (s1) x.ref = s1.ref; } else x.ref = t.value; dirty(); save(); route(true); }
     else if (t.matches('[data-na]')) { d.notAssessed = d.notAssessed || {}; const mo = (d.notAssessed[S.ui.month] = d.notAssessed[S.ui.month] || {});
       if (t.checked) mo[t.dataset.na] = ''; else delete mo[t.dataset.na]; dirty(); save(); route(true); }
     else if (t.matches('[data-band]')) { d.bands = d.bands || {}; const b = (d.bands[t.dataset.band] = d.bands[t.dataset.band] || {});
       b[t.dataset.bf] = t.type === 'checkbox' ? t.checked : num(t.value); dirty(); save(); route(true); }
-    else if (t.matches('[data-kfilter]')) { S.ui.kfilter = t.value; save(); route(); }
-    else if (t.matches('[data-q]')) { S.ui.q = t.value; save(); route(); }
+    else if (t.matches('[data-kfilter]')) { if (S.ui.kfilter === 'event' || S.ui.kfilter === 'critical') S.ui.ktype = S.ui.kfilter; S.ui.kfilter = t.value; save(); route(true); }
+    else if (t.matches('[data-ktype]')) { if (S.ui.kfilter === 'event' || S.ui.kfilter === 'critical') S.ui.kfilter = 'all'; S.ui.ktype = t.value; save(); route(true); }
+    else if (t.matches('[data-kcat]')) { S.ui.kcat = t.value; save(); route(true); }
+    else if (t.matches('[data-wview]')) { S.ui.wView = t.value; save(); route(true); }
+    else if (t.matches('[data-mwview]')) { S.ui.mwView = t.value === 'all' ? null : +t.value; save(); route(true); }
+    else if (t.matches('[data-exkpi]')) { S.ui.exKpi = t.value; save(); route(true); }
+    else if (t.matches('[data-pagemonth]')) { S.ui.month = t.value; save(); route(true); }
+    else if (t.matches('[data-dedf]')) { S.ui.dedF = { ...(S.ui.dedF || {}), [t.dataset.dedf]: t.value }; S.ui.dedAllOpen = true; save(); route(true); }
+    else if (t.matches('[data-narsel]')) { d.notAssessed = d.notAssessed || {}; (d.notAssessed[S.ui.month] = d.notAssessed[S.ui.month] || {})[t.dataset.narsel] = t.value; save(); route(true); }
+    else if (t.matches('[data-q]')) { S.ui.q = t.value; save(); route(true); }
     else if (t.matches('[data-last]')) { d.lastReported = t.value; S.ui.month = defaultMonth(); save(); route(true); }
-    else if (t.matches('[data-trends]')) { d.trendsImproving = t.checked; save(); }
-    else if (t.matches('[data-ystart]') && t.value) { const [yy, mm] = t.value.split('-').map(Number); const ms = [];
+    else if (t.matches('[data-trends]')) { d.trendsImproving = t.value === '1'; save(); }
+    else if (t.matches('[data-ystartm], [data-ystarty]')) { const yy = +$('[data-ystarty]').value, mm = +$('[data-ystartm]').value + 1; const ms = [];
       for (let i = 0; i < 12; i++) { const mi = (mm - 1 + i) % 12, yi = yy + Math.floor((mm - 1 + i) / 12); ms.push(MN[mi] + '-' + yi); }
       if (hasData() && !confirm('Changing the contract year months may hide results recorded against the old months. Continue?')) { route(); return; }
       yearObj().months = ms; S.ui.month = ms[0]; save(); route(true); }
@@ -1740,7 +1790,10 @@
       t.files[0].text().then(txt => { const x = JSON.parse(txt); if (!x.settings || !x.data) throw new Error(); S = x; save(); route(); toast('Backup imported'); }).catch(() => toast('That file is not a valid backup'));
     }
   });
-  document.addEventListener('toggle', e => { const t = e.target; if (t.matches && t.matches('details[data-dedall]')) { S.ui.dedAllOpen = t.open; save(); return; } if (!t.matches || !t.matches('details[data-how]')) return;
+  document.addEventListener('toggle', e => { const t = e.target;
+    if (t.matches && t.matches('details[data-fold]')) { S.ui.fold = S.ui.fold || {}; if (S.ui.fold[t.dataset.fold] !== t.open) { S.ui.fold[t.dataset.fold] = t.open; save(); }
+      const h = t.querySelector('summary .fold-hint'); if (h) h.textContent = t.open ? 'hide' : 'show'; return; }
+    if (t.matches && t.matches('details[data-dedall]')) { S.ui.dedAllOpen = t.open; save(); return; } if (!t.matches || !t.matches('details[data-how]')) return;
     S.ui.howOpen = S.ui.howOpen || {}; S.ui.howOpen[t.dataset.how] = t.open; save();
     const h = t.querySelector('summary .small'); if (h) h.textContent = 'click to ' + (t.open ? 'hide' : 'show'); }, true);
   // Hover cards for [data-tip] (dashboard bars and heat map)
